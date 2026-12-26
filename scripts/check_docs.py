@@ -5,5 +5,5 @@ for name in required:
     if p.suffix=='.md':
         text=p.read_text(encoding='utf-8'); assert 'Internal document revision' in text and 'Last edited' in text,name
 assert 'GNU AFFERO GENERAL PUBLIC LICENSE' in Path('LICENSE').read_text()
-assert 'None. Documentation is not executable functionality.' in Path('docs/FEATURES.md').read_text()
+assert 'No live VPN functionality is verified.' in Path('docs/FEATURES.md').read_text()
 print('Documentation baseline validated')

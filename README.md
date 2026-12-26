@@ -2,16 +2,16 @@
 
 | Document control | Value |
 |---|---|
-| Internal document revision | rev.1 |
+| Internal document revision | rev.2 |
 | External document version | 0.1.0 (planning edition) |
-| Last edited | 2026-12-26T13:39:22+00:00 |
-| Status | Planning; no runtime implementation verified |
+| Last edited | 2026-12-26T13:49:40+00:00 |
+| Status | Development foundation; no live VPN verified |
 | Authority | GoreeCloud founder |
 | Location | `GoreeCloud/VPN/README.md` |
 
 **Private by design. Connected by choice.**
 
-GoreeCloud VPN is a planned native, self-hosted, open-source private networking platform combining encrypted peer-to-peer mesh connectivity, zero-trust resource access, subnet and site-to-site routing, private DNS, exit nodes and independently hosted coordination/relays. No mandatory SaaS, tracking or paywalls. This repository is documentation-only; no VPN executable, release, deployment or functional support is available yet.
+GoreeCloud VPN is a planned native, self-hosted, open-source private networking platform combining encrypted peer-to-peer mesh connectivity, zero-trust resource access, subnet and site-to-site routing, private DNS, exit nodes and independently hosted coordination/relays. No mandatory SaaS, tracking or paywalls. The development foundation contains a locally tested, offline Codi policy evaluator and a disposable Linux interface probe. No VPN executable, release, deployment or live network support is available yet. See [foundation evidence](docs/FOUNDATION.md).
 
 ## Component plan
 | Component | Planned source | Target |

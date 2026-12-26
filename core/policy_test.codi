@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+use policy
+fn request() -> policy.AccessRequest = policy.AccessRequest { realm: "family", subject: "member", device: "phone", resource: "media", protocol: "tcp", port: 443, now: 150, authenticated: true, approved: true, posture_ok: true, revoked: false }
+fn rule() -> policy.Rule = policy.Rule { realm: "family", subject: "member", device: "phone", resource: "media", protocol: "tcp", port: 443, starts: 100, expires: 200, allow: true }
+test "explicit grant only" {
+    expect policy.decide(request(), [rule()], true) == "allow"
+    expect policy.decide(request(), [], true) == "no-grant"
+}
+test "every identity and destination must match" {
+    var q = request(); q.realm = "guest"; expect policy.decide(q, [rule()], true) == "no-grant"
+    q = request(); q.subject = "other"; expect policy.decide(q, [rule()], true) == "no-grant"
+    q = request(); q.device = "laptop"; expect policy.decide(q, [rule()], true) == "no-grant"
+    q = request(); q.resource = "admin"; expect policy.decide(q, [rule()], true) == "no-grant"
+    q = request(); q.protocol = "udp"; expect policy.decide(q, [rule()], true) == "no-grant"
+    q = request(); q.port = 22; expect policy.decide(q, [rule()], true) == "no-grant"
+}
+test "untrusted, revoked and stale context denied" {
+    var q = request(); q.authenticated = false; expect policy.decide(q, [rule()], true) == "untrusted"
+    q = request(); q.approved = false; expect policy.decide(q, [rule()], true) == "untrusted"
+    q = request(); q.posture_ok = false; expect policy.decide(q, [rule()], true) == "untrusted"
+    q = request(); q.revoked = true; expect policy.decide(q, [rule()], true) == "untrusted"
+    expect policy.decide(request(), [rule()], false) == "stale-policy"
+}
+test "half-open lease window" {
+    var q = request(); q.now = 99; expect policy.decide(q, [rule()], true) == "no-grant"
+    q.now = 100; expect policy.decide(q, [rule()], true) == "allow"
+    q.now = 199; expect policy.decide(q, [rule()], true) == "allow"
+    q.now = 200; expect policy.decide(q, [rule()], true) == "no-grant"
+}
+test "deny precedence independent of rule order" {
+    var deny = rule(); deny.allow = false
+    expect policy.decide(request(), [rule(), deny], true) == "explicit-deny"
+    expect policy.decide(request(), [deny, rule()], true) == "explicit-deny"
+    deny.expires = 150; expect policy.decide(request(), [deny, rule()], true) == "allow"
+}
+test "invalid policy never partially grants" {
+    var bad = rule(); bad.realm = "*"; expect policy.decide(request(), [rule(), bad], true) == "invalid-policy"
+    bad = rule(); bad.expires = 3701; expect policy.decide(request(), [bad, rule()], true) == "invalid-policy"
+    bad = rule(); bad.starts = -1; expect policy.decide(request(), [bad, rule()], true) == "invalid-policy"
+    bad = rule(); bad.port = 0; expect policy.decide(request(), [rule(), bad], true) == "invalid-policy"
+    bad = rule(); bad.expires = bad.starts; expect policy.decide(request(), [rule(), bad], true) == "invalid-policy"
+    expect policy.decide(request(), [rule(); 1025], true) == "invalid-policy"
+}
+test "invalid request never grants" {
+    var q = request(); q.subject = ""; expect policy.decide(q, [rule()], true) == "invalid-request"
+    q = request(); q.device = "Phone"; expect policy.decide(q, [rule()], true) == "invalid-request"
+    q = request(); q.resource = "media/*"; expect policy.decide(q, [rule()], true) == "invalid-request"
+    q = request(); q.port = 65536; expect policy.decide(q, [rule()], true) == "invalid-request"
+    q = request(); q.now = -1; expect policy.decide(q, [rule()], true) == "invalid-request"
+    q = request(); q.subject = "é"; expect policy.decide(q, [rule()], true) == "invalid-request"
+}
+
+test "valid bounds and UDP require a matching grant" {
+    var q = request(); var r = rule()
+    q.protocol = "udp"; r.protocol = "udp"; q.port = 65535; r.port = 65535
+    expect policy.decide(q, [r], true) == "allow"
+    q.port = 1; r.port = 1; expect policy.decide(q, [r], true) == "allow"
+    r.starts = 0; r.expires = 3600; expect policy.decide(q, [r], true) == "allow"
+    expect policy.decide(q, [r; 1024], true) == "allow"
+}
+test "integer extremes fail closed" {
+    var r = rule(); r.starts = -9223372036854775807 - 1; r.expires = 9223372036854775807
+    expect policy.decide(request(), [r], true) == "invalid-policy"
+    r.starts = 9223372036854775806; r.expires = 9223372036854775807
+    expect policy.decide(request(), [r], true) == "no-grant"
+}
