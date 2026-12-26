@@ -1,9 +1,9 @@
 # VPN foundation evidence
 | Document control | Value |
 |---|---|
-| Internal document revision | rev.1 |
+| Internal document revision | rev.2 |
 | External document version | 0.1.0 (planning edition) |
-| Last edited | 2026-12-26T13:49:40+00:00 |
+| Last edited | 2026-12-26T13:56:04+00:00 |
 | Status | Development evidence; no release or deployment |
 | Authority | GoreeCloud founder |
 | Location | GoreeCloud/VPN/docs/FOUNDATION.md |
@@ -25,3 +25,12 @@ These commits are research references only, not imported dependencies or complet
 | Pion ICE | [675f33e](https://github.com/pion/ice/tree/675f33e78785ce81b54ea13c587c23d76fdb17ba) | Root MIT per API |
 
 Codi 0.0.32 stage-0 compiler builds with the pinned Rust toolchain; default Rust 1.85 failed on Vec::pop_if. Codi std.net documents TCP/TLS but no UDP; private local sockets and calling C from Codi are planned. Codi-first remains mandatory; no interim Go implementation selected. Track actual owner gaps; assess upstream architecture, dependencies and exact code before importing. Kernel interface probe passed; WireGuard userspace configuration utility was not available locally. No real encrypted peer test or MIPS qualification yet.
+
+## Encrypted-peer laboratory (development evidence)
+The previous interface-only probe is superseded for peer testing by [probe-wireguard-peers.sh](../scripts/probe-wireguard-peers.sh). Run as nonroot, with a locally qualified wg executable (WG=/absolute/path/to/wg), iproute2, iputils-ping, util-linux, Python 3 and user/network namespaces enabled. No automatic download, sudo or system installation. In the local test the Ubuntu noble amd64 wireguard-tools package version 1.0.20210914-1ubuntu4 was downloaded and extracted into a separate workspace; its SHA-256 19790a3203a12791bfaf622ea000780a7558de858766100d52f802079d44c400 matched the local APT package index. wg reported v1.0.20210914; Linux kernel 7.0.0-44-generic. The package copyright identifies GPL-2 tools and separately licensed files. Only used as external test tooling; no package binary or code redistributed or linked into this repository.
+
+Two disposable network namespaces with distinct namespace identities, a veth underlay using RFC 5737 documentation IPv4 addresses, and independent kernel WireGuard interfaces form a closed lab. No default IPv4/IPv6 route, no external peer, host configuration or production connection. Ephemeral keys are generated with wg in a private temporary directory and removed on normal exit and handled signals; no secret key or payload capture is saved or printed. The synthetic UDP echo and bounded in-memory capture are confined to the veth. The child has a finite lifetime. This uses real WireGuard, not a mock, but it is not a product daemon or authenticated enrollment system.
+
+Latest completed strengthened run: 11 checks passed, exit 0. Underlay reachability; no peer denial; wrong peer key denial; bidirectional IPv4 and IPv6; denied unauthorized inner source plus positive control; synthetic UDP echo with WireGuard type-4 data observed in both directions and no plaintext marker in matching underlay frames; nonzero handshake and transfer counters on each peer; peer removal denies traffic; reauthorization restores traffic; isolated interface teardown. No claim of independent cryptographic audit. The underlay payload check is a bounded regression, not proof of absence of every possible leak.
+
+Limits: single machine and direct veth only; no NAT traversal, relay, endpoint roaming, latency/throughput qualification, controller, Codi native platform bridge, signed policies, OS integration, actual production identity or real resource-level packet enforcement. No release or deployment. VPN-001 and VPN-002 remain open. The original statement about wg being unavailable refers to the prior checkpoint; no host installation was made.
