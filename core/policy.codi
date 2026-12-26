@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Pure, exact-match authorization kernel. No network or file permissions.
+// Context is supplied by a future trusted verifier, never by a remote caller.
+pub struct AccessRequest {
+    pub realm: Text, pub subject: Text, pub device: Text, pub resource: Text,
+    pub protocol: Text, pub port: Int, pub now: Int, pub authenticated: Bool,
+    pub approved: Bool, pub posture_ok: Bool, pub revoked: Bool
+}
+pub struct Rule {
+    pub realm: Text, pub subject: Text, pub device: Text, pub resource: Text,
+    pub protocol: Text, pub port: Int, pub starts: Int, pub expires: Int, pub allow: Bool
+}
+fn valid_id(s: Text) -> Bool {
+    if s.len == 0 or s.len > 64 { return false }
+    for i in 0..s.len {
+        let c = s.slice(i, i + 1)
+        if not ((c >= "a" and c <= "z") or (c >= "0" and c <= "9") or c == "-" or c == "_") { return false }
+    }
+    return true
+}
+fn valid_endpoint(realm: Text, subject: Text, device: Text, resource: Text, protocol: Text, port: Int) -> Bool {
+    return valid_id(realm) and valid_id(subject) and valid_id(device) and valid_id(resource) and (protocol == "tcp" or protocol == "udp") and port >= 1 and port <= 65535
+}
+fn valid_rule(r: Rule) -> Bool {
+    return valid_endpoint(r.realm, r.subject, r.device, r.resource, r.protocol, r.port) and r.starts >= 0 and r.expires > r.starts and r.expires - r.starts <= 3600
+}
+fn matches(q: AccessRequest, r: Rule) -> Bool {
+    return q.realm == r.realm and q.subject == r.subject and q.device == r.device and q.resource == r.resource and q.protocol == r.protocol and q.port == r.port and q.now >= r.starts and q.now < r.expires
+}
+// Stable reason codes for future TrustGraph; no identities or secrets in output.
+pub fn decide(q: AccessRequest, rules: List[Rule], snapshot_current: Bool) -> Text {
+    if not q.authenticated or not q.approved or not q.posture_ok or q.revoked { return "untrusted" }
+    if not snapshot_current { return "stale-policy" }
+    if q.now < 0 or not valid_endpoint(q.realm, q.subject, q.device, q.resource, q.protocol, q.port) { return "invalid-request" }
+    if rules.len > 1024 { return "invalid-policy" }
+    var allowed = false
+    var denied = false
+    for r in rules {
+        if not valid_rule(r) { return "invalid-policy" }
+        if matches(q, r) {
+            if r.allow { allowed = true } else { denied = true }
+        }
+    }
+    if denied { return "explicit-deny" }
+    if allowed { return "allow" }
+    return "no-grant"
+}

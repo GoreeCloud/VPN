@@ -1,0 +1,23 @@
+name: Codi policy
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  policy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build exact Codi compiler
+        run: |
+          git init "$RUNNER_TEMP/codi"
+          git -C "$RUNNER_TEMP/codi" remote add origin https://github.com/GoreeCloud/codi.git
+          git -C "$RUNNER_TEMP/codi" fetch --depth=1 origin 1f050263a2e5f610f72a16bbd9b139dda830c873
+          git -C "$RUNNER_TEMP/codi" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/codi" rev-parse HEAD)" = 1f050263a2e5f610f72a16bbd9b139dda830c873
+          rustup toolchain install 1.99.1 --profile minimal
+          cargo +1.99.1 build --release --locked --offline --manifest-path "$RUNNER_TEMP/codi/Cargo.toml"
+      - name: Test offline decision kernel
+        run: |
+          "$RUNNER_TEMP/codi/target/release/codi" test core/policy_test.codi
