@@ -21,3 +21,9 @@ jobs:
       - name: Test offline decision kernel
         run: |
           "$RUNNER_TEMP/codi/target/release/codi" test core/policy_test.codi
+
+      - name: Test peer lifecycle and native ABI
+        run: |
+          "$RUNNER_TEMP/codi/target/release/codi" test core/peer_lifecycle_test.codi
+          "$RUNNER_TEMP/codi/target/release/codi" build core/peer_gate.codi --library --check-memory -o "$RUNNER_TEMP/peer-gate"
+          PYTHONDONTWRITEBYTECODE=1 python3 tests/peer_gate_abi.py "$RUNNER_TEMP/peer-gate/libpeer_gate.so"

@@ -2,12 +2,15 @@
 
 | Document control | Value |
 |---|---|
-| Internal document revision | rev.3 |
+| Internal document revision | rev.4 |
 | External document version | 0.1.0 (planning edition) |
-| Last edited | 2026-12-26T13:56:04+00:00 |
+| Last edited | 2026-12-26T14:02:31+00:00 |
 | Status | Development foundation; no live VPN verified |
 | Authority | GoreeCloud founder |
 | Location | `GoreeCloud/VPN/CHANGELOG.md` |
+
+## Codi-controlled peer lifecycle — 2026-12-26
+Native Codi gate, eight lifecycle tests, 100 ABI iterations and nine real isolated integration checks. Explicit expiry, revision and key generation checks, fail-closed fault latch. No deployed daemon or production identity.
 
 ## Encrypted peer laboratory — 2026-12-26
 Eleven real kernel WireGuard lab checks passed for IPv4/IPv6, wrong/missing/removed peer denial, unauthorized source denial, synthetic UDP echo, bounded underlay inspection and teardown. No live VPN client or release.
