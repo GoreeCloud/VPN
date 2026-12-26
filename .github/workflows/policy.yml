@@ -27,3 +27,9 @@ jobs:
           "$RUNNER_TEMP/codi/target/release/codi" test core/peer_lifecycle_test.codi
           "$RUNNER_TEMP/codi/target/release/codi" build core/peer_gate.codi --library --check-memory -o "$RUNNER_TEMP/peer-gate"
           PYTHONDONTWRITEBYTECODE=1 python3 tests/peer_gate_abi.py "$RUNNER_TEMP/peer-gate/libpeer_gate.so"
+
+      - name: Test signed snapshots and restart-safe revision vault
+        run: |
+          "$RUNNER_TEMP/codi/target/release/codi" test core/signed_snapshot_test.codi
+          "$RUNNER_TEMP/codi/target/release/codi" build core/vault_fixture.codi -o "$RUNNER_TEMP/vault-fixture"
+          PYTHONDONTWRITEBYTECODE=1 python3 tests/revision_vault_process.py "$RUNNER_TEMP/vault-fixture"

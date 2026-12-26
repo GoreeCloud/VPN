@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Versioned domain-separated peer snapshot; Ed25519 via Codi std.signatures.
+use std.signatures
+use std.base64
+pub struct Scope {
+    pub realm: Text, pub recipient: Text, pub peer: Text, pub epoch: Text
+}
+pub struct Snapshot {
+    pub scope: Scope, pub wireguard_key: Text, pub revision: Int, pub generation: Int,
+    pub issued: Int, pub expires: Int, pub authorized: Bool
+}
+fn id_ok(s: Text) -> Bool {
+    if s.len < 1 or s.len > 64 { return false }
+    for i in 0..s.len {
+        let b = s.byte(i)
+        if not ((b >= 97 and b <= 122) or (b >= 48 and b <= 57) or b == 45 or b == 95) { return false }
+    }
+    return true
+}
+pub fn scope_ok(s: Scope) -> Bool = id_ok(s.realm) and id_ok(s.recipient) and id_ok(s.peer) and id_ok(s.epoch) and s.recipient != s.peer
+pub fn same_scope(a: Scope, b: Scope) -> Bool = a.realm == b.realm and a.recipient == b.recipient and a.peer == b.peer and a.epoch == b.epoch
+pub fn key_ok(k: Text) -> Bool {
+    if k.len != 44 { return false }
+    let raw = base64.decode(k) catch { return false }
+    if raw.len != 32 or base64.encode(raw) != k { return false }
+    for i in 0..raw.len { if raw.byte(i) != 0 { return true } }
+    return false
+}
+pub fn canonical(q: Snapshot) -> Text! {
+    if not scope_ok(q.scope) or not key_ok(q.wireguard_key) { fail "invalid snapshot identity or key" }
+    if q.revision <= 0 or q.generation <= 0 or q.issued < 0 or q.expires <= q.issued { fail "invalid snapshot bounds" }
+    if q.expires - q.issued > 3600 { fail "lease exceeds limit" }
+    let action = if q.authorized { "grant" } else { "revoke" }
+    return "gcvpn-peer-snapshot-v1\n{q.scope.realm}\n{q.scope.recipient}\n{q.scope.peer}\n{q.scope.epoch}\n{q.wireguard_key}\n{q.revision}\n{q.generation}\n{q.issued}\n{q.expires}\n{action}\n"
+}
+// Authority is locally pinned, never taken from a received snapshot.
+// Authenticity is separate from clock and replay checks.
+pub fn authentic(q: Snapshot, expected: Scope, authority: signatures.PublicKey, sig: Text) -> Bool {
+    if not same_scope(q.scope, expected) or authority.kind != signatures.Kind.Ed25519 or sig.len != 64 { return false }
+    let data = canonical(q) catch { return false }
+    return authority.check(data, sig)
+}

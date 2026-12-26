@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+use signed_snapshot
+use std.signatures
+use std.base64
+fn scope() -> signed_snapshot.Scope = signed_snapshot.Scope { realm: "lab", recipient: "a", peer: "b", epoch: "epoch-one" }
+fn q() -> signed_snapshot.Snapshot = signed_snapshot.Snapshot { scope: scope(), wireguard_key: base64.encode("12345678901234567890123456789012"), revision: 1, generation: 1, issued: 10, expires: 100, authorized: true }
+test "authentic signature, wrong signer and wrong purpose" uses random {
+    let k = try signatures.new_key(signatures.Kind.Ed25519)
+    let other = try signatures.new_key(signatures.Kind.Ed25519)
+    let snap = q()
+    let sig = try k.sign(try signed_snapshot.canonical(snap))
+    expect signed_snapshot.authentic(snap, scope(), k.public(), sig)
+    expect not signed_snapshot.authentic(snap, scope(), other.public(), sig)
+    expect not signed_snapshot.authentic(snap, scope(), k.public(), try k.sign("different-purpose"))
+    expect not signed_snapshot.authentic(snap, scope(), k.public(), sig.slice(0, 63))
+}
+test "all signed fields are bound" uses random {
+    let k = try signatures.new_key(signatures.Kind.Ed25519)
+    let sig = try k.sign(try signed_snapshot.canonical(q()))
+    var a = q(); a.revision = 2; expect not signed_snapshot.authentic(a, scope(), k.public(), sig)
+    a = q(); a.generation = 2; expect not signed_snapshot.authentic(a, scope(), k.public(), sig)
+    a = q(); a.issued = 11; expect not signed_snapshot.authentic(a, scope(), k.public(), sig)
+    a = q(); a.expires = 101; expect not signed_snapshot.authentic(a, scope(), k.public(), sig)
+    a = q(); a.authorized = false; expect not signed_snapshot.authentic(a, scope(), k.public(), sig)
+    a = q(); a.wireguard_key = base64.encode("22345678901234567890123456789012"); expect not signed_snapshot.authentic(a, scope(), k.public(), sig)
+    a = q(); a.scope.realm = "other"; expect not signed_snapshot.authentic(a, a.scope, k.public(), sig)
+    a = q(); a.scope.recipient = "c"; expect not signed_snapshot.authentic(a, a.scope, k.public(), sig)
+    a = q(); a.scope.peer = "c"; expect not signed_snapshot.authentic(a, a.scope, k.public(), sig)
+    a = q(); a.scope.epoch = "new"; expect not signed_snapshot.authentic(a, a.scope, k.public(), sig)
+}
+test "scope mismatch refused even with genuine signature" uses random {
+    let k = try signatures.new_key(signatures.Kind.Ed25519)
+    let sig = try k.sign(try signed_snapshot.canonical(q()))
+    var s = scope(); s.epoch = "new"
+    expect not signed_snapshot.authentic(q(), s, k.public(), sig)
+}
+test "malformed canonical fields rejected" {
+    var a = q(); a.scope.realm = "lab\nother"; expect (signed_snapshot.canonical(a) catch "") == ""
+    a = q(); a.wireguard_key = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="; expect (signed_snapshot.canonical(a) catch "") == ""
+    a = q(); a.revision = 0; expect (signed_snapshot.canonical(a) catch "") == ""
+    a = q(); a.generation = -1; expect (signed_snapshot.canonical(a) catch "") == ""
+    a = q(); a.issued = -1; expect (signed_snapshot.canonical(a) catch "") == ""
+    a = q(); a.expires = 3611; expect (signed_snapshot.canonical(a) catch "") == ""
+    a = q(); a.expires = a.issued; expect (signed_snapshot.canonical(a) catch "") == ""
+}
+test "non-Ed25519 signing authority refused" uses random {
+    let k = try signatures.new_key(signatures.Kind.Es256)
+    expect not signed_snapshot.authentic(q(), scope(), k.public(), try k.sign(try signed_snapshot.canonical(q())))
+}

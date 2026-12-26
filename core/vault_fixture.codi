@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Development-only process restart fixture; synthetic keys and scope only.
+use signed_snapshot
+use revision_vault
+use std.signatures
+use std.base64
+use std.files
+fn scope() -> signed_snapshot.Scope = signed_snapshot.Scope { realm: "lab", recipient: "a", peer: "b", epoch: "epoch-one" }
+fn main() -> ! uses io, fs, env {
+    let a = args()
+    if a.len < 2 { fail "expected mode and fixture path" }
+    let path = a[1]
+    if a[0] == "provision" {
+        if a.len != 3 { fail "bad arguments" }
+        let authority = try signatures.public_key((try files.read(a[2], 4096)).data)
+        try revision_vault.provision(path, scope(), authority)
+        print("provisioned")
+        return
+    }
+    if a.len != 9 or a[0] != "consume" { fail "bad arguments" }
+    if a[6] != "grant" and a[6] != "revoke" { fail "invalid action" }
+    let authority = try signatures.public_key((try files.read(a[2], 4096)).data)
+    let s = signed_snapshot.Snapshot { scope: scope(), wireguard_key: a[3], revision: try a[4].parse_int(), generation: try a[5].parse_int(), issued: 10, expires: 100, authorized: a[6] == "grant" }
+    let sig = try base64.decode(a[7])
+    print(try revision_vault.consume(path, s.scope, authority, s, sig, try a[8].parse_int()))
+}
