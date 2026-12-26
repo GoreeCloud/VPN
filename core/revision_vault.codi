@@ -4,9 +4,11 @@ use signed_snapshot
 use std.signatures
 use std.base64
 use std.sqlite
+use std.sql
 use std.files
 use std.hash
 fn authority_id(k: signatures.PublicKey) -> Text = hash.sha256(k.pem())
+fn same_vault(r: sql.Row, scope: signed_snapshot.Scope, authority: signatures.PublicKey) -> Bool! = (try r.text("realm")) == scope.realm and (try r.text("recipient")) == scope.recipient and (try r.text("peer")) == scope.peer and (try r.text("epoch")) == scope.epoch and (try r.text("authority")) == authority_id(authority)
 // Explicit provisioning only in a private, single-owner directory. Never
 // initialize during consumption; loss of the vault requires re-enrollment.
 pub fn provision(path: Text, scope: signed_snapshot.Scope, authority: signatures.PublicKey) -> ! uses fs {
@@ -21,9 +23,14 @@ pub fn provision(path: Text, scope: signed_snapshot.Scope, authority: signatures
         })
     })
 }
-// A caller may admit a peer ONLY after this function returns "grant" and
-// verifies the exact key returned by the authenticated snapshot. No live
+// A caller may admit a peer ONLY after this function returns "grant", with the
+// exact key and the exact addresses of the authenticated snapshot. No live
 // actuator is wired here. On any exception callers must remain closed.
+//
+// The stored time moves only when a snapshot is accepted. Its signed lease of at
+// most one hour contains that time, so a wrong clock can never push the stored
+// time further ahead than the authority signed for. Refused snapshots, replays
+// included, leave the stored time alone.
 pub fn consume(path: Text, expected: signed_snapshot.Scope, authority: signatures.PublicKey, q: signed_snapshot.Snapshot, sig: Text, now: Int) -> Text! uses fs {
     if not (try files.exists(path)) { return "missing-vault" }
     let info = try files.info(path)
@@ -31,14 +38,12 @@ pub fn consume(path: Text, expected: signed_snapshot.Scope, authority: signature
     if not signed_snapshot.authentic(q, expected, authority, sig) { return "unverified" }
     return sqlite.open(path, fn(db) = db.change(fn(t) -> Text! {
         let r = try (try t.first("select * from vault where id=1")).or_fail("vault not provisioned")
-        if (try r.text("realm")) != expected.realm or (try r.text("recipient")) != expected.recipient or (try r.text("peer")) != expected.peer or (try r.text("epoch")) != expected.epoch or (try r.text("authority")) != authority_id(authority) { return "wrong-vault" }
+        if not (try same_vault(r, expected, authority)) { return "wrong-vault" }
         if try r.bool("fault") { return "faulted" }
-        let seen = try r.int("seen")
-        if now < seen or now < 0 {
+        if now < 0 or now < (try r.int("seen")) {
             let set = try t.run("update vault set fault=1 where id=1")
             return "clock-rollback"
         }
-        let clock = try t.run("update vault set seen={now} where id=1")
         let revision = try r.int("revision")
         let generation = try r.int("generation")
         let peerkey = try r.text("peerkey")
@@ -54,7 +59,27 @@ pub fn consume(path: Text, expected: signed_snapshot.Scope, authority: signature
             let recorded = try t.run("insert into key_history values ({q.wireguard_key},{q.generation})")
             if recorded.changed != 1 { fail "key history update failed" }
         }
-        let bound = try t.run("update vault set generation={q.generation}, peerkey={q.wireguard_key} where id=1")
+        let bound = try t.run("update vault set generation={q.generation}, peerkey={q.wireguard_key}, seen={now} where id=1")
+        if bound.changed != 1 { fail "vault update failed" }
         return if q.authorized { "grant" } else { "revoked" }
+    }))
+}
+// Clears a latched clock fault with a separate message signed by the pinned
+// authority. It consumes a revision, so it works once and every older grant
+// stays a replay. It never opens a peer: a fresh grant is still needed.
+pub fn recover(path: Text, expected: signed_snapshot.Scope, authority: signatures.PublicKey, q: signed_snapshot.Recovery, sig: Text, now: Int) -> Text! uses fs {
+    if not (try files.exists(path)) { return "missing-vault" }
+    let info = try files.info(path)
+    if info.kind != files.Kind.File { return "invalid-vault" }
+    if not signed_snapshot.authentic_recovery(q, expected, authority, sig) { return "unverified" }
+    return sqlite.open(path, fn(db) = db.change(fn(t) -> Text! {
+        let r = try (try t.first("select * from vault where id=1")).or_fail("vault not provisioned")
+        if not (try same_vault(r, expected, authority)) { return "wrong-vault" }
+        if not (try r.bool("fault")) { return "not-faulted" }
+        if q.revision <= (try r.int("revision")) { return "replay" }
+        if now < 0 or q.issued > now or q.expires <= now { return "invalid-time" }
+        let cleared = try t.run("update vault set fault=0, seen={now}, revision={q.revision} where id=1")
+        if cleared.changed != 1 { fail "vault recovery failed" }
+        return "recovered"
     }))
 }

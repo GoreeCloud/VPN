@@ -2,8 +2,10 @@
 use signed_snapshot
 use std.signatures
 use std.base64
+const V6 = "fd00:0000:0000:0000:0000:0000:0000:0002/128"
 fn scope() -> signed_snapshot.Scope = signed_snapshot.Scope { realm: "lab", recipient: "a", peer: "b", epoch: "epoch-one" }
-fn q() -> signed_snapshot.Snapshot = signed_snapshot.Snapshot { scope: scope(), wireguard_key: base64.encode("12345678901234567890123456789012"), revision: 1, generation: 1, issued: 10, expires: 100, authorized: true }
+fn q() -> signed_snapshot.Snapshot = signed_snapshot.Snapshot { scope: scope(), wireguard_key: base64.encode("12345678901234567890123456789012"), addresses: ["100.64.0.2/32", V6], revision: 1, generation: 1, issued: 10, expires: 100, authorized: true }
+fn rec() -> signed_snapshot.Recovery = signed_snapshot.Recovery { scope: scope(), revision: 2, issued: 10, expires: 100 }
 test "authentic signature, wrong signer and wrong purpose" uses random {
     let k = try signatures.new_key(signatures.Kind.Ed25519)
     let other = try signatures.new_key(signatures.Kind.Ed25519)
@@ -28,6 +30,35 @@ test "all signed fields are bound" uses random {
     a = q(); a.scope.peer = "c"; expect not signed_snapshot.authentic(a, a.scope, k.public(), sig)
     a = q(); a.scope.epoch = "new"; expect not signed_snapshot.authentic(a, a.scope, k.public(), sig)
 }
+test "addresses are bound: changed, added and removed are refused" uses random {
+    let k = try signatures.new_key(signatures.Kind.Ed25519)
+    let sig = try k.sign(try signed_snapshot.canonical(q()))
+    var a = q(); a.addresses = ["100.64.0.3/32", V6]; expect not signed_snapshot.authentic(a, scope(), k.public(), sig)
+    a = q(); a.addresses = ["100.64.0.2/32"]; expect not signed_snapshot.authentic(a, scope(), k.public(), sig)
+    a = q(); a.addresses = ["10.0.0.9/32", "100.64.0.2/32", V6]; expect not signed_snapshot.authentic(a, scope(), k.public(), sig)
+    a = q(); a.addresses = []; expect not signed_snapshot.authentic(a, scope(), k.public(), sig)
+}
+test "a signature of the first format is refused" uses random {
+    let k = try signatures.new_key(signatures.Kind.Ed25519)
+    let a = q()
+    let old = "gcvpn-peer-snapshot-v1\nlab\na\nb\nepoch-one\n{a.wireguard_key}\n1\n1\n10\n100\ngrant\n"
+    expect not signed_snapshot.authentic(a, scope(), k.public(), try k.sign(old))
+}
+test "one spelling for private single addresses only" {
+    for t in ["10.0.0.1/32", "172.16.0.1/32", "172.31.255.254/32", "192.168.1.2/32", "100.64.0.1/32", "100.127.0.1/32", V6] { expect signed_snapshot.address_ok(t) }
+    for t in ["", "/32", "/128", "0.0.0.0/0", "::/0", "10.0.0.0/8", "10.0.0.1", "10.0.0.1/24", "10.0.0.0/32", "10.0.0.255/32", "10.0.0.01/32", "10.0.0.256/32", "10.0.0/32", "10.0.0.1.1/32", "10.0.0.-1/32", "10.0.0.+1/32", " 10.0.0.1/32", "10.0.0.1/32 ", "10.0.0.1/32\n", "10..0.1/32"] { expect not signed_snapshot.address_ok(t) }
+    for t in ["8.8.8.8/32", "127.0.0.1/32", "169.254.1.1/32", "172.15.0.1/32", "172.32.0.1/32", "192.169.0.1/32", "100.63.0.1/32", "100.128.0.1/32", "224.0.0.1/32"] { expect not signed_snapshot.address_ok(t) }
+    for t in ["fd00::2/128", "FD00:0000:0000:0000:0000:0000:0000:0002/128", "fc00:0000:0000:0000:0000:0000:0000:0002/128", "fe80:0000:0000:0000:0000:0000:0000:0002/128", "2001:0db8:0000:0000:0000:0000:0000:0002/128", "fd00:0000:0000:0000:0000:0000:0000:0002/64", "fd00:0000:0000:0000:0000:0000:0000:000g/128", "fd00-0000:0000:0000:0000:0000:0000:0002/128"] { expect not signed_snapshot.address_ok(t) }
+}
+test "address list is short, sorted and without repeats" {
+    expect signed_snapshot.addresses_ok(["10.0.0.1/32"])
+    expect signed_snapshot.addresses_ok(["10.0.0.1/32", "10.0.0.2/32", "10.0.0.3/32", V6])
+    expect not signed_snapshot.addresses_ok([])
+    expect not signed_snapshot.addresses_ok(["10.0.0.1/32", "10.0.0.1/32"])
+    expect not signed_snapshot.addresses_ok([V6, "10.0.0.1/32"])
+    expect not signed_snapshot.addresses_ok(["10.0.0.1/32", "10.0.0.2/32", "10.0.0.3/32", "10.0.0.4/32", V6])
+    expect not signed_snapshot.addresses_ok(["10.0.0.1/32,10.0.0.2/32"])
+}
 test "scope mismatch refused even with genuine signature" uses random {
     let k = try signatures.new_key(signatures.Kind.Ed25519)
     let sig = try k.sign(try signed_snapshot.canonical(q()))
@@ -37,6 +68,7 @@ test "scope mismatch refused even with genuine signature" uses random {
 test "malformed canonical fields rejected" {
     var a = q(); a.scope.realm = "lab\nother"; expect (signed_snapshot.canonical(a) catch "") == ""
     a = q(); a.wireguard_key = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="; expect (signed_snapshot.canonical(a) catch "") == ""
+    a = q(); a.addresses = ["10.0.0.1/32\n9"]; expect (signed_snapshot.canonical(a) catch "") == ""
     a = q(); a.revision = 0; expect (signed_snapshot.canonical(a) catch "") == ""
     a = q(); a.generation = -1; expect (signed_snapshot.canonical(a) catch "") == ""
     a = q(); a.issued = -1; expect (signed_snapshot.canonical(a) catch "") == ""
@@ -46,4 +78,19 @@ test "malformed canonical fields rejected" {
 test "non-Ed25519 signing authority refused" uses random {
     let k = try signatures.new_key(signatures.Kind.Es256)
     expect not signed_snapshot.authentic(q(), scope(), k.public(), try k.sign(try signed_snapshot.canonical(q())))
+}
+test "recovery is bound, limited and separate from grants" uses random {
+    let k = try signatures.new_key(signatures.Kind.Ed25519)
+    let other = try signatures.new_key(signatures.Kind.Ed25519)
+    let sig = try k.sign(try signed_snapshot.canonical_recovery(rec()))
+    expect signed_snapshot.authentic_recovery(rec(), scope(), k.public(), sig)
+    expect not signed_snapshot.authentic_recovery(rec(), scope(), other.public(), sig)
+    expect not signed_snapshot.authentic_recovery(rec(), scope(), k.public(), try k.sign(try signed_snapshot.canonical(q())))
+    expect not signed_snapshot.authentic(q(), scope(), k.public(), sig)
+    var a = rec(); a.revision = 3; expect not signed_snapshot.authentic_recovery(a, scope(), k.public(), sig)
+    a = rec(); a.issued = 9; expect not signed_snapshot.authentic_recovery(a, scope(), k.public(), sig)
+    a = rec(); a.expires = 101; expect not signed_snapshot.authentic_recovery(a, scope(), k.public(), sig)
+    a = rec(); a.scope.peer = "c"; expect not signed_snapshot.authentic_recovery(a, a.scope, k.public(), sig)
+    a = rec(); a.expires = 3611; expect (signed_snapshot.canonical_recovery(a) catch "") == ""
+    a = rec(); a.revision = 0; expect (signed_snapshot.canonical_recovery(a) catch "") == ""
 }
