@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// The only way to a permitted peer: signed text, vault, lifecycle, in this order.
+// The native caller passes received text and a clock. It cannot pass a decision.
+// It gets the exact peers to set, and must remove every other peer.
+use peer_lifecycle
+use signed_snapshot
+use revision_vault
+use std.signatures
+use std.base64
+const MOST_PEERS = 64
+struct Peer {
+    path: Text, scope: signed_snapshot.Scope, authority: signatures.PublicKey,
+    state: peer_lifecycle.State, key: Text, addresses: List[Text], outcome: Text
+}
+struct Peers { list: List[Peer] }
+fn scope_of(realm: Text, recipient: Text, peer: Text, epoch: Text) -> signed_snapshot.Scope = signed_snapshot.Scope { realm: realm, recipient: recipient, peer: peer, epoch: epoch }
+// What a vault answer means for a running peer. A message that is not from the
+// authority, or that was used before, changes nothing: otherwise anybody who can
+// send text could end a permitted connection. Everything else that is not a
+// grant closes the peer, unknown answers and storage errors included.
+pub fn settle(s: peer_lifecycle.State, outcome: Text, q: signed_snapshot.Snapshot, now: Int) -> peer_lifecycle.State {
+    if outcome == "unverified" or outcome == "replay" { return peer_lifecycle.tick(s, now) }
+    if outcome == "grant" or outcome == "revoked" {
+        return peer_lifecycle.advance(s, peer_lifecycle.Snapshot { revision: q.revision, generation: q.generation, issued: q.issued, expires: q.expires, verified: true, authorized: outcome == "grant" }, now)
+    }
+    if outcome == "faulted" or outcome == "clock-rollback" { return peer_lifecycle.actuator_failed(s, now) }
+    return peer_lifecycle.close(s, now)
+}
+fn shut(p: Peer) -> Peer {
+    var out = p
+    if not out.state.enabled {
+        out.key = ""
+        out.addresses = []
+    }
+    return out
+}
+fn at(p: Peers, i: Int) -> Peer! {
+    if i < 0 or i >= p.list.len { fail "unknown peer" }
+    return p.list[i]
+}
+// Another permitted peer already has this key or one of these addresses.
+fn taken(p: Peers, i: Int, q: signed_snapshot.Snapshot) -> Bool {
+    for n in 0..p.list.len {
+        let other = p.list[n]
+        if n != i and other.state.enabled {
+            if other.key == q.wireguard_key { return true }
+            for a in q.addresses { if other.addresses.contains(a) { return true } }
+        }
+    }
+    return false
+}
+// Creates the vault of one peer, once, during enrollment.
+export fn provision(path: Text, realm: Text, recipient: Text, peer: Text, epoch: Text, authority: Text) -> ! uses fs {
+    try revision_vault.provision(path, scope_of(realm, recipient, peer, epoch), try signatures.public_key(authority))
+}
+export fn Peers.new() -> Peers = Peers { list: [] }
+// Every peer starts closed, also after a restart. A used grant stays used.
+export fn Peers.add(var p: Peers, path: Text, realm: Text, recipient: Text, peer: Text, epoch: Text, authority: Text) -> Int! {
+    let scope = scope_of(realm, recipient, peer, epoch)
+    let key = try signatures.public_key(authority)
+    if not signed_snapshot.scope_ok(scope) or key.kind != signatures.Kind.Ed25519 { fail "invalid trust scope" }
+    if p.list.len >= MOST_PEERS { fail "too many peers" }
+    for other in p.list {
+        if other.path == path or other.scope.peer == peer { fail "peer already added" }
+        if other.scope.realm != realm or other.scope.recipient != recipient { fail "peers of another network or device" }
+    }
+    p.list.push(Peer { path: path, scope: scope, authority: key, state: peer_lifecycle.initial(), key: "", addresses: [], outcome: "new" })
+    return p.list.len - 1
+}
+// Returns whether this peer is permitted now.
+export fn Peers.receive(var p: Peers, i: Int, message: Text, signature: Text, now: Int) -> Bool! uses fs {
+    let known = try at(p, i)
+    // Leases that are over end first, so they hold no address any more.
+    p.tick(now)
+    var one = try at(p, i)
+    if one.state.faulted {
+        one.outcome = "faulted"
+        p.list[i] = shut(one)
+        return false
+    }
+    let q = signed_snapshot.parse(message) catch {
+        one.outcome = "malformed"
+        p.list[i] = shut(one)
+        return one.state.enabled
+    }
+    let sig = base64.decode(signature) catch { "" }
+    one.outcome = revision_vault.consume(one.path, one.scope, one.authority, q, sig, now) catch { "storage-error" }
+    if one.outcome == "grant" and taken(p, i, q) { one.outcome = "already-taken" }
+    one.state = settle(one.state, one.outcome, q, now)
+    if one.outcome == "grant" and one.state.enabled {
+        one.key = q.wireguard_key
+        one.addresses = q.addresses
+    }
+    p.list[i] = shut(one)
+    return one.state.enabled
+}
+// Clears a clock fault of the vault with the authority's own message. The peer
+// stays closed until a fresh grant.
+export fn Peers.recover(var p: Peers, i: Int, message: Text, signature: Text, now: Int) -> Bool! uses fs {
+    var one = try at(p, i)
+    let q = signed_snapshot.parse_recovery(message) catch {
+        one.outcome = "malformed"
+        p.list[i] = one
+        return false
+    }
+    let sig = base64.decode(signature) catch { "" }
+    one.outcome = revision_vault.recover(one.path, one.scope, one.authority, q, sig, now) catch { "storage-error" }
+    if one.outcome == "recovered" { one.state = peer_lifecycle.initial() }
+    p.list[i] = shut(one)
+    return one.outcome == "recovered"
+}
+// Ends every lease that is over. The caller's timer calls this at next_end.
+export fn Peers.tick(var p: Peers, now: Int) {
+    for i in 0..p.list.len {
+        var one = p.list[i]
+        one.state = peer_lifecycle.tick(one.state, now)
+        p.list[i] = shut(one)
+    }
+}
+// The network could not be set as asked. Every peer closes and stays closed
+// until the caller starts again.
+export fn Peers.failed(var p: Peers, now: Int) {
+    for i in 0..p.list.len {
+        var one = p.list[i]
+        one.state = peer_lifecycle.actuator_failed(one.state, now)
+        p.list[i] = shut(one)
+    }
+}
+// One line for each permitted peer: name, key and addresses.
+export fn Peers.wanted(p: Peers) -> Text {
+    var out = ""
+    for one in p.list {
+        if one.state.enabled {
+            let addresses = one.addresses.join(",")
+            out = out + "{one.scope.peer} {one.key} {addresses}\n"
+        }
+    }
+    return out
+}
+// Time at which the first running lease ends, or 0 when none is running.
+export fn Peers.next_end(p: Peers) -> Int {
+    var first = 0
+    for one in p.list { if one.state.enabled and (first == 0 or one.state.expires < first) { first = one.state.expires } }
+    return first
+}
+export fn Peers.outcome(p: Peers, i: Int) -> Text! {
+    let one = try at(p, i)
+    return one.outcome
+}

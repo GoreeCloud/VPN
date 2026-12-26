@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+use peer_lifecycle
+fn snap(rev: Int, gen: Int, allowed: Bool) -> peer_lifecycle.Snapshot = peer_lifecycle.Snapshot { revision: rev, generation: gen, issued: 10, expires: 100, verified: true, authorized: allowed }
+test "initial is closed; verified fresh grant opens" {
+    let s = peer_lifecycle.initial()
+    expect not s.enabled
+    let a = peer_lifecycle.advance(s, snap(1, 1, true), 10)
+    expect a.enabled and a.revision == 1 and a.generation == 1
+}
+test "unverified input closes without consuming revision" {
+    let s = peer_lifecycle.advance(peer_lifecycle.initial(), snap(1, 1, true), 10)
+    var q = snap(99, 1, true)
+    q.verified = false
+    let a = peer_lifecycle.advance(s, q, 11)
+    expect not a.enabled and a.revision == 1
+    expect peer_lifecycle.advance(a, snap(2, 1, true), 12).enabled
+}
+test "revocation and replay cannot reopen" {
+    let s = peer_lifecycle.advance(peer_lifecycle.initial(), snap(1, 1, true), 10)
+    let a = peer_lifecycle.advance(s, snap(2, 1, false), 11)
+    expect not a.enabled and a.revision == 2
+    let b = peer_lifecycle.advance(a, snap(1, 1, true), 12)
+    expect not b.enabled and b.revision == 2
+    expect not peer_lifecycle.advance(b, snap(2, 1, true), 13).enabled
+    expect peer_lifecycle.advance(b, snap(3, 1, true), 14).enabled
+}
+test "key generation rollback denied" {
+    let s = peer_lifecycle.advance(peer_lifecycle.initial(), snap(1, 2, true), 10)
+    let a = peer_lifecycle.advance(s, snap(2, 1, true), 11)
+    expect not a.enabled and a.generation == 2 and a.revision == 2
+    expect peer_lifecycle.advance(a, snap(3, 3, true), 12).enabled
+}
+test "lease expiry is exclusive and cannot recover by ticking" {
+    let s = peer_lifecycle.advance(peer_lifecycle.initial(), snap(1, 1, true), 10)
+    expect peer_lifecycle.tick(s, 99).enabled
+    let a = peer_lifecycle.tick(s, 100)
+    expect not a.enabled
+    expect not peer_lifecycle.tick(a, 101).enabled
+}
+test "rollback latches a fault" {
+    let s = peer_lifecycle.advance(peer_lifecycle.initial(), snap(1, 1, true), 20)
+    let a = peer_lifecycle.tick(s, 19)
+    expect not a.enabled and a.faulted
+    let b = peer_lifecycle.advance(a, snap(2, 1, true), 21)
+    expect not b.enabled and b.faulted
+}
+test "invalid verified lease consumes revision" {
+    var q = snap(1, 1, true)
+    q.expires = 3611
+    let s = peer_lifecycle.advance(peer_lifecycle.initial(), q, 10)
+    expect not s.enabled and s.revision == 1
+    expect not peer_lifecycle.advance(s, snap(1, 1, true), 10).enabled
+    q = snap(2, 1, true)
+    q.issued = 11
+    expect not peer_lifecycle.advance(s, q, 10).enabled
+}
+test "actuator failure latches closed" {
+    let s = peer_lifecycle.advance(peer_lifecycle.initial(), snap(1, 1, true), 10)
+    let a = peer_lifecycle.actuator_failed(s, 11)
+    expect not a.enabled and a.faulted
+    expect not peer_lifecycle.advance(a, snap(2, 1, true), 12).enabled
+}

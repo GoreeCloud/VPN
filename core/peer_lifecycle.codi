@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Deterministic lifecycle gate; trusted verifier and actuator remain separate.
+pub struct State {
+    pub revision: Int, pub generation: Int, pub observed_time: Int,
+    pub expires: Int, pub enabled: Bool, pub faulted: Bool
+}
+pub struct Snapshot {
+    pub revision: Int, pub generation: Int, pub issued: Int, pub expires: Int,
+    pub verified: Bool, pub authorized: Bool
+}
+pub fn initial() -> State = State { revision: 0, generation: 0, observed_time: 0, expires: 0, enabled: false, faulted: false }
+pub fn close(s: State, now: Int) -> State {
+    var out = s
+    if now > out.observed_time { out.observed_time = now }
+    out.enabled = false
+    out.expires = 0
+    return out
+}
+pub fn advance(s: State, q: Snapshot, now: Int) -> State {
+    var out = close(s, now)
+    if now < s.observed_time or now < 0 {
+        out.faulted = true
+        return out
+    }
+    if s.faulted { return out }
+    if not q.verified { return out }
+    // Older snapshots cannot reopen a peer. Even an invalid newer verified
+    // snapshot consumes its revision, so correcting it needs a fresh revision.
+    if q.revision <= s.revision or q.revision <= 0 { return out }
+    out.revision = q.revision
+    if q.generation < s.generation or q.generation <= 0 { return out }
+    out.generation = q.generation
+    if not q.authorized { return out }
+    if q.issued < 0 or q.issued > now or q.expires <= now or q.expires <= q.issued { return out }
+    if q.expires - q.issued > 3600 { return out }
+    out.enabled = true
+    out.expires = q.expires
+    return out
+}
+pub fn tick(s: State, now: Int) -> State {
+    if now < s.observed_time or now < 0 {
+        var out = close(s, now)
+        out.faulted = true
+        return out
+    }
+    if s.faulted or not s.enabled or now >= s.expires { return close(s, now) }
+    var out = s
+    out.observed_time = now
+    return out
+}
+pub fn actuator_failed(s: State, now: Int) -> State {
+    var out = close(s, now)
+    out.faulted = true
+    return out
+}

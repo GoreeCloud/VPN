@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Development-only process restart fixture; synthetic keys and scope only.
+use signed_snapshot
+use revision_vault
+use std.signatures
+use std.base64
+use std.files
+fn scope() -> signed_snapshot.Scope = signed_snapshot.Scope { realm: "lab", recipient: "a", peer: "b", epoch: "epoch-one" }
+fn main() -> ! uses io, fs, env {
+    let a = args()
+    if a.len < 3 { fail "expected mode, fixture path and authority" }
+    let path = a[1]
+    let authority = try signatures.public_key((try files.read(a[2], 4096)).data)
+    if a[0] == "provision" and a.len == 3 {
+        try revision_vault.provision(path, scope(), authority)
+        print("provisioned")
+        return
+    }
+    // recover PATH AUTHORITY REVISION ISSUED EXPIRES SIGNATURE NOW
+    if a[0] == "recover" and a.len == 8 {
+        let q = signed_snapshot.Recovery { scope: scope(), revision: try a[3].parse_int(), issued: try a[4].parse_int(), expires: try a[5].parse_int() }
+        print(try revision_vault.recover(path, scope(), authority, q, try base64.decode(a[6]), try a[7].parse_int()))
+        return
+    }
+    // consume PATH AUTHORITY KEY ADDRESSES REVISION GENERATION ACTION SIGNATURE NOW
+    if a[0] != "consume" or a.len != 10 { fail "bad arguments" }
+    if a[7] != "grant" and a[7] != "revoke" { fail "invalid action" }
+    let s = signed_snapshot.Snapshot { scope: scope(), wireguard_key: a[3], addresses: a[4].split(","), revision: try a[5].parse_int(), generation: try a[6].parse_int(), issued: 10, expires: 100, authorized: a[7] == "grant" }
+    print(try revision_vault.consume(path, s.scope, authority, s, try base64.decode(a[8]), try a[9].parse_int()))
+}

@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+use peer_admission
+use peer_lifecycle
+use signed_snapshot
+use std.base64
+fn q(revision: Int, generation: Int) -> signed_snapshot.Snapshot = signed_snapshot.Snapshot { scope: signed_snapshot.Scope { realm: "lab", recipient: "a", peer: "b", epoch: "epoch-one" }, wireguard_key: base64.encode("12345678901234567890123456789012"), addresses: ["100.64.0.2/32"], revision: revision, generation: generation, issued: 10, expires: 100, authorized: true }
+fn open() -> peer_lifecycle.State = peer_admission.settle(peer_lifecycle.initial(), "grant", q(1, 1), 20)
+test "only a grant opens" {
+    expect open().enabled and open().expires == 100
+    for o in ["", "Grant", "granted", "revoked", "unverified", "replay", "malformed", "missing-vault", "invalid-vault", "wrong-vault", "faulted", "clock-rollback", "invalid-time", "old-generation", "key-binding", "retired-key", "already-taken", "storage-error", "anything"] {
+        expect not peer_admission.settle(peer_lifecycle.initial(), o, q(1, 1), 20).enabled
+    }
+}
+test "foreign and used messages do not end a permitted peer" {
+    for o in ["unverified", "replay"] {
+        let s = peer_admission.settle(open(), o, q(9, 9), 21)
+        expect s.enabled and s.expires == 100 and s.revision == 1 and s.observed_time == 21
+    }
+}
+test "foreign and used messages do not lengthen a lease" {
+    for o in ["unverified", "replay"] { expect not peer_admission.settle(open(), o, q(9, 9), 100).enabled }
+}
+test "every other answer closes a permitted peer" {
+    for o in ["", "revoked", "missing-vault", "invalid-vault", "wrong-vault", "faulted", "clock-rollback", "invalid-time", "old-generation", "key-binding", "retired-key", "already-taken", "storage-error", "anything"] {
+        expect not peer_admission.settle(open(), o, q(2, 1), 21).enabled
+    }
+}
+test "a clock fault stays until recovery, a refusal does not" {
+    for o in ["faulted", "clock-rollback"] {
+        let s = peer_admission.settle(open(), o, q(2, 1), 21)
+        expect s.faulted and not peer_admission.settle(s, "grant", q(3, 1), 22).enabled
+    }
+    let s = peer_admission.settle(open(), "already-taken", q(2, 1), 21)
+    expect not s.faulted and peer_admission.settle(s, "grant", q(3, 1), 22).enabled
+}

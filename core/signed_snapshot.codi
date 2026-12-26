@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Versioned domain-separated peer snapshot; Ed25519 via Codi std.signatures.
+use std.signatures
+use std.base64
+pub struct Scope {
+    pub realm: Text, pub recipient: Text, pub peer: Text, pub epoch: Text
+}
+pub struct Snapshot {
+    pub scope: Scope, pub wireguard_key: Text, pub addresses: List[Text],
+    pub revision: Int, pub generation: Int,
+    pub issued: Int, pub expires: Int, pub authorized: Bool
+}
+// Owner-signed permission to clear a latched clock fault. It never grants access.
+pub struct Recovery {
+    pub scope: Scope, pub revision: Int, pub issued: Int, pub expires: Int
+}
+fn id_ok(s: Text) -> Bool {
+    if s.len < 1 or s.len > 64 { return false }
+    for i in 0..s.len {
+        let b = s.byte(i)
+        if not ((b >= 97 and b <= 122) or (b >= 48 and b <= 57) or b == 45 or b == 95) { return false }
+    }
+    return true
+}
+pub fn scope_ok(s: Scope) -> Bool = id_ok(s.realm) and id_ok(s.recipient) and id_ok(s.peer) and id_ok(s.epoch) and s.recipient != s.peer
+pub fn same_scope(a: Scope, b: Scope) -> Bool = a.realm == b.realm and a.recipient == b.recipient and a.peer == b.peer and a.epoch == b.epoch
+pub fn key_ok(k: Text) -> Bool {
+    if k.len != 44 { return false }
+    let raw = base64.decode(k) catch { return false }
+    if raw.len != 32 or base64.encode(raw) != k { return false }
+    for i in 0..raw.len { if raw.byte(i) != 0 { return true } }
+    return false
+}
+// One decimal octet without leading zeros, or -1.
+fn octet(t: Text) -> Int {
+    if t.len < 1 or t.len > 3 or (t.len > 1 and t.byte(0) == 48) { return -1 }
+    var n = 0
+    for i in 0..t.len {
+        let b = t.byte(i)
+        if b < 48 or b > 57 { return -1 }
+        n = n * 10 + b - 48
+    }
+    return if n <= 255 { n } else { -1 }
+}
+fn v4_ok(t: Text) -> Bool {
+    let p = t.split(".")
+    if p.len != 4 { return false }
+    let a = octet(p[0])
+    let b = octet(p[1])
+    let c = octet(p[2])
+    let d = octet(p[3])
+    if a < 0 or b < 0 or c < 0 or d < 1 or d == 255 { return false }
+    return a == 10 or (a == 172 and b >= 16 and b <= 31) or (a == 192 and b == 168) or (a == 100 and b >= 64 and b <= 127)
+}
+// Eight groups of exactly four lowercase hexadecimal digits inside fd00::/8.
+fn v6_ok(t: Text) -> Bool {
+    if t.len != 39 or not t.starts_with("fd") { return false }
+    for i in 0..t.len {
+        let b = t.byte(i)
+        if i % 5 == 4 { if b != 58 { return false } }
+        else if not ((b >= 48 and b <= 57) or (b >= 97 and b <= 102)) { return false }
+    }
+    return true
+}
+// A peer owns single private addresses only. Whole networks need a separate
+// signed route approval. One spelling for each address, so no two texts mean
+// the same address and the signed text is unambiguous.
+pub fn address_ok(t: Text) -> Bool {
+    if t.len > 43 { return false }
+    if t.ends_with("/32") { return v4_ok(t.slice(0, t.len - 3)) }
+    if t.ends_with("/128") { return v6_ok(t.slice(0, t.len - 4)) }
+    return false
+}
+pub fn addresses_ok(l: List[Text]) -> Bool {
+    if l.len < 1 or l.len > 4 { return false }
+    for i in 0..l.len {
+        if not address_ok(l[i]) { return false }
+        if i > 0 and not (l[i - 1] < l[i]) { return false }
+    }
+    return true
+}
+pub fn canonical(q: Snapshot) -> Text! {
+    if not scope_ok(q.scope) or not key_ok(q.wireguard_key) { fail "invalid snapshot identity or key" }
+    if not addresses_ok(q.addresses) { fail "invalid snapshot addresses" }
+    if q.revision <= 0 or q.generation <= 0 or q.issued < 0 or q.expires <= q.issued { fail "invalid snapshot bounds" }
+    if q.expires - q.issued > 3600 { fail "lease exceeds limit" }
+    let action = if q.authorized { "grant" } else { "revoke" }
+    let addresses = q.addresses.join(",")
+    return "gcvpn-peer-snapshot-v2\n{q.scope.realm}\n{q.scope.recipient}\n{q.scope.peer}\n{q.scope.epoch}\n{q.wireguard_key}\n{addresses}\n{q.revision}\n{q.generation}\n{q.issued}\n{q.expires}\n{action}\n"
+}
+pub fn canonical_recovery(q: Recovery) -> Text! {
+    if not scope_ok(q.scope) { fail "invalid recovery identity" }
+    if q.revision <= 0 or q.issued < 0 or q.expires <= q.issued { fail "invalid recovery bounds" }
+    if q.expires - q.issued > 3600 { fail "recovery exceeds limit" }
+    return "gcvpn-clock-recovery-v1\n{q.scope.realm}\n{q.scope.recipient}\n{q.scope.peer}\n{q.scope.epoch}\n{q.revision}\n{q.issued}\n{q.expires}\n"
+}
+// Reads the signed text itself. Writing it again must give the same bytes, so
+// there is one text for each snapshot and nothing unread can hide in it.
+pub fn parse(t: Text) -> Snapshot! {
+    if t.len > 1024 { fail "snapshot too long" }
+    let p = t.split("\n")
+    if p.len != 13 or p[0] != "gcvpn-peer-snapshot-v2" or p[12] != "" { fail "not a peer snapshot" }
+    if p[11] != "grant" and p[11] != "revoke" { fail "unknown action" }
+    let scope = Scope { realm: p[1], recipient: p[2], peer: p[3], epoch: p[4] }
+    let q = Snapshot { scope: scope, wireguard_key: p[5], addresses: p[6].split(","), revision: try p[7].parse_int(), generation: try p[8].parse_int(), issued: try p[9].parse_int(), expires: try p[10].parse_int(), authorized: p[11] == "grant" }
+    let again = try canonical(q)
+    if again != t { fail "snapshot is not in its one written form" }
+    return q
+}
+pub fn parse_recovery(t: Text) -> Recovery! {
+    if t.len > 512 { fail "recovery too long" }
+    let p = t.split("\n")
+    if p.len != 9 or p[0] != "gcvpn-clock-recovery-v1" or p[8] != "" { fail "not a clock recovery" }
+    let scope = Scope { realm: p[1], recipient: p[2], peer: p[3], epoch: p[4] }
+    let q = Recovery { scope: scope, revision: try p[5].parse_int(), issued: try p[6].parse_int(), expires: try p[7].parse_int() }
+    let again = try canonical_recovery(q)
+    if again != t { fail "recovery is not in its one written form" }
+    return q
+}
+// Authority is locally pinned, never taken from a received snapshot.
+// Authenticity is separate from clock and replay checks.
+pub fn authentic(q: Snapshot, expected: Scope, authority: signatures.PublicKey, sig: Text) -> Bool {
+    if not same_scope(q.scope, expected) or authority.kind != signatures.Kind.Ed25519 or sig.len != 64 { return false }
+    let data = canonical(q) catch { return false }
+    return authority.check(data, sig)
+}
+pub fn authentic_recovery(q: Recovery, expected: Scope, authority: signatures.PublicKey, sig: Text) -> Bool {
+    if not same_scope(q.scope, expected) or authority.kind != signatures.Kind.Ed25519 or sig.len != 64 { return false }
+    let data = canonical_recovery(q) catch { return false }
+    return authority.check(data, sig)
+}
