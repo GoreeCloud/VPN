@@ -94,6 +94,29 @@ pub fn canonical_recovery(q: Recovery) -> Text! {
     if q.expires - q.issued > 3600 { fail "recovery exceeds limit" }
     return "gcvpn-clock-recovery-v1\n{q.scope.realm}\n{q.scope.recipient}\n{q.scope.peer}\n{q.scope.epoch}\n{q.revision}\n{q.issued}\n{q.expires}\n"
 }
+// Reads the signed text itself. Writing it again must give the same bytes, so
+// there is one text for each snapshot and nothing unread can hide in it.
+pub fn parse(t: Text) -> Snapshot! {
+    if t.len > 1024 { fail "snapshot too long" }
+    let p = t.split("\n")
+    if p.len != 13 or p[0] != "gcvpn-peer-snapshot-v2" or p[12] != "" { fail "not a peer snapshot" }
+    if p[11] != "grant" and p[11] != "revoke" { fail "unknown action" }
+    let scope = Scope { realm: p[1], recipient: p[2], peer: p[3], epoch: p[4] }
+    let q = Snapshot { scope: scope, wireguard_key: p[5], addresses: p[6].split(","), revision: try p[7].parse_int(), generation: try p[8].parse_int(), issued: try p[9].parse_int(), expires: try p[10].parse_int(), authorized: p[11] == "grant" }
+    let again = try canonical(q)
+    if again != t { fail "snapshot is not in its one written form" }
+    return q
+}
+pub fn parse_recovery(t: Text) -> Recovery! {
+    if t.len > 512 { fail "recovery too long" }
+    let p = t.split("\n")
+    if p.len != 9 or p[0] != "gcvpn-clock-recovery-v1" or p[8] != "" { fail "not a clock recovery" }
+    let scope = Scope { realm: p[1], recipient: p[2], peer: p[3], epoch: p[4] }
+    let q = Recovery { scope: scope, revision: try p[5].parse_int(), issued: try p[6].parse_int(), expires: try p[7].parse_int() }
+    let again = try canonical_recovery(q)
+    if again != t { fail "recovery is not in its one written form" }
+    return q
+}
 // Authority is locally pinned, never taken from a received snapshot.
 // Authenticity is separate from clock and replay checks.
 pub fn authentic(q: Snapshot, expected: Scope, authority: signatures.PublicKey, sig: Text) -> Bool {

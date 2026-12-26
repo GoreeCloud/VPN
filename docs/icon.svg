@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-labelledby="title desc">
+<title id="title">GoreeCloud VPN</title>
+<desc id="desc">A computer, a phone and a server joined over the globe through a shield that holds a key.</desc>
+<defs>
+<clipPath id="vpn-t">
+<rect width="128" height="128" rx="31"/></clipPath>
+<clipPath id="vpn-g">
+<circle cx="64" cy="66" r="54"/></clipPath>
+</defs>
+<g clip-path="url(#vpn-t)">
+<rect width="128" height="128" fill="#A9CBFF"/>
+<circle cx="64" cy="66" r="54" fill="#6FA4F7"/>
+<g clip-path="url(#vpn-g)" fill="none" stroke="#8DB8FB" stroke-width="4">
+<ellipse cx="64" cy="66" rx="26" ry="54"/>
+<path d="M64 12V120M10 66H118M10 38H118M10 94H118"/>
+</g>
+<path d="M64 74V26M64 74L18 106M64 74L110 106" fill="none" stroke="#12295C" stroke-width="15"/>
+<path d="M64 74V26M64 74L18 106M64 74L110 106" fill="none" stroke="#FFD25A" stroke-width="8"/>
+<rect x="48" y="6" width="32" height="20" rx="6" fill="#FFFFFF" stroke="#12295C" stroke-width="4"/>
+<rect x="54" y="11.5" width="20" height="10" rx="2" fill="#2F6BE0"/>
+<rect x="42" y="26" width="44" height="9" rx="4.5" fill="#FFFFFF" stroke="#12295C" stroke-width="4"/>
+<rect x="8" y="80" width="23" height="38" rx="6.5" fill="#FFFFFF" stroke="#12295C" stroke-width="4"/>
+<rect x="13.5" y="86" width="12" height="26" rx="2" fill="#2F6BE0"/>
+<rect x="92" y="86" width="29" height="32" rx="6.5" fill="#FFFFFF" stroke="#12295C" stroke-width="4"/>
+<path d="M92 102H121" stroke="#12295C" stroke-width="4"/>
+<path d="M99 94H105M99 110H105" stroke="#12295C" stroke-width="5" stroke-linecap="round"/>
+<circle cx="113" cy="94" r="3.2" fill="#12A46B"/>
+<circle cx="113" cy="110" r="3.2" fill="#12A46B"/>
+<path d="M64 51C70 56 76.5 58.5 84 58.5V72C84 86 75.5 94 64 98.5C52.5 94 44 86 44 72V58.5C51.5 58.5 58 56 64 51Z" fill="#12A46B" stroke="#12295C" stroke-width="4" stroke-linejoin="round"/>
+<g transform="translate(63.8 74.5) rotate(-45) scale(0.66)" fill="none" stroke="#FFFFFF" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round">
+<circle cx="-9.5" cy="0" r="7"/>
+<path d="M-2.5 0H17V7M9 0V6"/>
+</g>
+</g>
+</svg>

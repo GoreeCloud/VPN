@@ -94,3 +94,31 @@ test "recovery is bound, limited and separate from grants" uses random {
     a = rec(); a.expires = 3611; expect (signed_snapshot.canonical_recovery(a) catch "") == ""
     a = rec(); a.revision = 0; expect (signed_snapshot.canonical_recovery(a) catch "") == ""
 }
+test "signed text is read back exactly" {
+    let t = try signed_snapshot.canonical(q())
+    let a = try signed_snapshot.parse(t)
+    expect (try signed_snapshot.canonical(a)) == t
+    expect a.addresses.len == 2 and a.addresses[1] == V6 and a.revision == 1 and a.expires == 100 and a.authorized
+    let r = try signed_snapshot.canonical_recovery(rec())
+    let b = try signed_snapshot.parse_recovery(r)
+    expect (try signed_snapshot.canonical_recovery(b)) == r and b.revision == 2
+}
+fn reads(t: Text) -> Bool {
+    let a = signed_snapshot.parse(t) catch { return false }
+    return true
+}
+fn reads_recovery(t: Text) -> Bool {
+    let a = signed_snapshot.parse_recovery(t) catch { return false }
+    return true
+}
+test "other spellings of a signed text are refused" {
+    let k = q().wireguard_key
+    let head = "gcvpn-peer-snapshot-v2\nlab\na\nb\nepoch-one\n{k}\n"
+    expect reads(head + "10.0.0.1/32\n1\n1\n10\n100\ngrant\n")
+    for rest in ["10.0.0.1/32\n1\n1\n10\n100\ngrant", "10.0.0.1/32\n1\n1\n10\n100\ngrant\n\n", "10.0.0.1/32\n1\n1\n10\n100\ngrant\nmore\n", "10.0.0.1/32\n01\n1\n10\n100\ngrant\n", "10.0.0.1/32\n+1\n1\n10\n100\ngrant\n", "10.0.0.1/32\n 1\n1\n10\n100\ngrant\n", "10.0.0.1/32\n1\n1\n10\n100\nGrant\n", "10.0.0.1/32\n1\n1\n10\n100\n\n", "10.0.0.1/32,\n1\n1\n10\n100\ngrant\n", "\n1\n1\n10\n100\ngrant\n", "10.0.0.1/32\n99999999999999999999\n1\n10\n100\ngrant\n", "10.0.0.1/32\n1\n1\n10\n3611\ngrant\n"] { expect not reads(head + rest) }
+    expect not reads("")
+    expect not reads("gcvpn-peer-snapshot-v1\nlab\na\nb\nepoch-one\n{k}\n1\n1\n10\n100\ngrant\n")
+    expect not reads(try signed_snapshot.canonical_recovery(rec()))
+    expect not reads_recovery(try signed_snapshot.canonical(q()))
+    expect not reads_recovery("gcvpn-clock-recovery-v1\nlab\na\nb\nepoch-one\n02\n10\n100\n")
+}

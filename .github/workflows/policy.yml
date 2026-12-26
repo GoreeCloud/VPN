@@ -1,5 +1,8 @@
 name: Codi policy
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
 permissions:
   contents: read
 jobs:
@@ -22,14 +25,18 @@ jobs:
         run: |
           "$RUNNER_TEMP/codi/target/release/codi" test core/policy_test.codi
 
-      - name: Test peer lifecycle and native ABI
+      - name: Test peer lifecycle
         run: |
           "$RUNNER_TEMP/codi/target/release/codi" test core/peer_lifecycle_test.codi
-          "$RUNNER_TEMP/codi/target/release/codi" build core/peer_gate.codi --library --check-memory -o "$RUNNER_TEMP/peer-gate"
-          PYTHONDONTWRITEBYTECODE=1 python3 tests/peer_gate_abi.py "$RUNNER_TEMP/peer-gate/libpeer_gate.so"
 
       - name: Test signed snapshots and restart-safe revision vault
         run: |
           "$RUNNER_TEMP/codi/target/release/codi" test core/signed_snapshot_test.codi
           "$RUNNER_TEMP/codi/target/release/codi" build core/vault_fixture.codi -o "$RUNNER_TEMP/vault-fixture"
           PYTHONDONTWRITEBYTECODE=1 python3 tests/revision_vault_process.py "$RUNNER_TEMP/vault-fixture"
+
+      - name: Test admission from signed text to permitted peers
+        run: |
+          "$RUNNER_TEMP/codi/target/release/codi" test core/peer_admission_test.codi
+          "$RUNNER_TEMP/codi/target/release/codi" build core/peer_admission.codi --library --check-memory -o "$RUNNER_TEMP/admission"
+          PYTHONDONTWRITEBYTECODE=1 python3 tests/admission_abi.py "$RUNNER_TEMP/admission/libpeer_admission.so"
