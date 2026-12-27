@@ -2,12 +2,15 @@
 
 | Document control | Value |
 |---|---|
-| Internal document revision | rev.9 |
+| Internal document revision | rev.10 |
 | External document version | 0.1.0 (planning edition) |
-| Last edited | 2026-12-27T05:33:01+00:00 |
+| Last edited | 2026-12-27T06:24:53+00:00 |
 | Status | Development foundation; no live VPN verified |
 | Authority | GoreeCloud founder |
 | Location | `GoreeCloud/VPN/CHANGELOG.md` |
+
+## Where the owner's key lives, and speed on a laptop — 2026-12-27
+The [plan for the signing key](docs/SIGNING-KEY.md) starts with a password manager for the owner's key, and says why the spare must be somewhere else. [Speed](docs/SPEED.md) has a second computer now, with the same result: 103 and 97 % of plain WireGuard. Documents only.
 
 ## First measurement of speed, and a plan for the signing key — 2026-12-27
 WireGuard that the helper has set up is as fast as plain WireGuard: 100 and 102 % in the two directions on GitHub's machine, about 1.6 Gbit/s with both ends on one computer. A signed permission works after about 3 milliseconds, and at rest the helper needs less than 1 % of one processor, also with 64 peers. See [Speed](docs/SPEED.md). The new page on [keeping and replacing the signing key](docs/SIGNING-KEY.md) is a plan: a list of devices that the owner signs offline, renewals of one hour by a second key that can add nobody, and a spare that replaces a stolen or lost owner's key. Nothing of it is built yet. Security problems are reported to GoreeCloud Support from now on. No release.

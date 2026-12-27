@@ -2,9 +2,9 @@
 
 | Document control | Value |
 |---|---|
-| Internal document revision | rev.1 |
+| Internal document revision | rev.2 |
 | External document version | 0.1.0 (planning edition) |
-| Last edited | 2026-12-27T05:33:01+00:00 |
+| Last edited | 2026-12-27T06:24:53+00:00 |
 | Status | First measurement; no promise |
 | Authority | GoreeCloud founder |
 | Location | `GoreeCloud/VPN/docs/SPEED.md` |
@@ -36,10 +36,19 @@ What the helper itself costs there:
 | At rest with one peer | 0.05 % of one processor, 13.4 MiB of memory |
 | At rest with 64 peers | 0.25 % of one processor, 13.9 MiB of memory |
 
-**The home server** was busy with other work during a first try, and the numbers of all WireGuard ways jumped between 0.04 and 1.9 Gbit/s. They are not used. A measurement in a quiet hour is still open.
+**A small laptop,** December 27, 2026: Intel Core i3-1005G1, 4 processors. It waited until it had little else to do. Nine rounds of two seconds, same source.
+
+| Way | There | Back | A small packet, there and back |
+|---|---|---|---|
+| Bare connection | 46.7 Gbit/s (38.2 to 52.7) | 45.5 Gbit/s (35.9 to 51.9) | 18 us (16 to 28) |
+| Plain WireGuard | 2.39 Gbit/s (2.27 to 2.76) | 2.39 Gbit/s (2.03 to 2.64) | 65 us (51 to 107) |
+| WireGuard by the helper | 2.45 Gbit/s (2.30 to 2.71) | 2.29 Gbit/s (2.16 to 2.59) | 65 us (60 to 92) |
+| The helper next to plain WireGuard | 103 % (96 to 108) | 97 % (90 to 116) | 97 % (67 to 178) |
+
+A signed permission takes 14.8 ms there (14.1 to 61.7), because its disk is slower to confirm that the permission was written down. At rest the helper needs 0.10 % of one processor with one peer, and 0.35 % with 64. In a second try, other work came in between. Its middle values say the same, 101 and 95 %, but single rounds reach from 20 to 199 %, so they prove little.
 
 ## What it means
-The helper costs no speed that can be seen. The differences are as small as those between two rounds of the same way. Taking a permission away or giving it works in a few milliseconds, and at rest the helper needs almost nothing.
+The helper costs no speed that can be seen. The differences are as small as those between two rounds of the same way. Taking a permission away or giving it works in 3 to 15 milliseconds, and at rest the helper needs almost nothing.
 
 ## Limits
 One computer, one connection at a time, and no real network with delay and loss. Sending from a phone is another matter, and so is its battery. No relay exists yet.
