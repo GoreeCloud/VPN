@@ -54,3 +54,8 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo modprobe wireguard
           scripts/probe-helper.sh "$RUNNER_TEMP/gcvpn-helper"
+
+      - name: Measure the speed, which decides nothing
+        run: |
+          nproc; grep -m1 'model name' /proc/cpuinfo
+          PYTHONUNBUFFERED=1 scripts/measure-speed.sh "$RUNNER_TEMP/gcvpn-helper" 5 1
