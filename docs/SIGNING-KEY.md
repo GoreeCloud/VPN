@@ -2,9 +2,9 @@
 
 | Document control | Value |
 |---|---|
-| Internal document revision | rev.1 |
+| Internal document revision | rev.2 |
 | External document version | 0.1.0 (planning edition) |
-| Last edited | 2026-12-27T05:33:01+00:00 |
+| Last edited | 2026-12-27T06:24:53+00:00 |
 | Status | Plan; nothing on this page is built yet |
 | Authority | GoreeCloud founder |
 | Location | `GoreeCloud/VPN/docs/SIGNING-KEY.md` |
@@ -44,11 +44,17 @@ A device lets a peer in only if both fit: the newest list that it knows has this
 ## Where the owner's key lives
 | Way | Good | Bad |
 |---|---|---|
+| A password manager that locks everything on the owner's device, on a server of the owner's own | Costs nothing. Backed up, and there on every device of the owner | Whoever can open that account has the key |
 | A file on the owner's computer, locked with a passphrase (Argon2id and AES-256-GCM, which Codi has) | Costs nothing. Works everywhere | Whoever controls that computer while it is open can use it |
 | A hardware key that signs with Ed25519 | Can't be copied. Needs a touch | Has to be bought, and there should be two |
 | The security chip of the owner's phone | Always at hand, opened with a fingerprint | Comes with the Android app. Not every chip has Ed25519, so it needs a second kind of signature |
 
-The plan starts with the first way, and keeps the format open for the others. The spare is made on the same day, written to two places that are not the computer, and tried once before the first device joins.
+The plan starts with the first way, and keeps the format open for the others.
+
+- The program for the owner asks for the key without showing it, keeps it in memory only while it signs, and never writes it down.
+- The owner opens the password manager in its app, not on its web page. A server that was broken into can change a web page, and then it could read along.
+- **The spare is never in the same password manager.** Otherwise one theft takes both, and one lost password loses both. It is made on the same day, written to two other places, and tried once before the first device joins.
+- When the owner changes to another password manager, the key moves after a test: sign something with the new entry, then delete the old one.
 
 ## Order of work
 1. The list and its number: format, checks, storage in the helper. A peer that is not on the list stays out, also with a good renewal.
