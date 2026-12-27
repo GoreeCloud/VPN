@@ -1,9 +1,9 @@
 # VPN foundation evidence
 | Document control | Value |
 |---|---|
-| Internal document revision | rev.6 |
+| Internal document revision | rev.7 |
 | External document version | 0.1.0 (planning edition) |
-| Last edited | 2026-12-26T18:00:43+00:00 |
+| Last edited | 2026-12-27T04:55:05+00:00 |
 | Status | Development evidence; no release or deployment |
 | Authority | GoreeCloud founder |
 | Location | GoreeCloud/VPN/docs/FOUNDATION.md |
@@ -35,14 +35,28 @@ Latest completed strengthened run: 11 checks passed, exit 0. Underlay reachabili
 
 Limits: single machine and direct veth only; no NAT traversal, relay, endpoint roaming, latency/throughput qualification, controller, Codi native platform bridge, signed policies, OS integration, actual production identity or real resource-level packet enforcement. No release or deployment. VPN-001 and VPN-002 remain open. The original statement about wg being unavailable refers to the prior checkpoint; no host installation was made.
 
-## Admission: from signed text to real traffic
+## The helper on real WireGuard
+[core/helper.codi](../core/helper.codi) is the product helper. See [its page](HELPER.md) for what it does. It needs Codi `74332cfc3d01bae3f748bd42d01ae9306521d1a0`, the first with `std.wireguard` and private sockets, and CI uses exactly that compiler from here on.
+
+Reproduce:
+- codi test core/helper_config_test.codi
+- codi build core/helper.codi --check-memory -o /path/to/gcvpn-helper
+- WG=/path/to/qualified/wg scripts/probe-helper.sh /path/to/gcvpn-helper
+
+The laboratory plays the authority, the app, the service manager and the other device. All 21 checks passed on Linux 7.0.0-44-generic with wireguard-tools 1.0.20210914: unsafe settings and files refused without any change; leftovers of an earlier run removed; only the public key shown; IPv4 and IPv6 traffic with exactly the signed addresses; other addresses refused in both directions; foreign messages, eleven kinds of bad requests and a request that is too long without effect on traffic; sixty requests at the same time; a second helper that does not start; an address in use refused for a second peer; a peer added by hand removed; a changed address; revocation; key rotation; a lease that ends by itself while twelve silent callers hold every place; a crash followed by `close`, and one followed by a restart; a normal stop; an interface that is removed, and one that is replaced; two peers that change at the same moment, twelve times; a change that does not arrive in the network; and the private key in nothing that the helper ever wrote. Eleven helpers were broken on purpose, and the laboratory refused each of them.
+
+It replaces the Python laboratory helper and its 16 checks, which the next section describes for the record.
+
+Limits: one machine, two namespaces and one real peer. One user, because the laboratory has only one; the kernel's check of other users is tested in Codi itself. The service file was only checked by systemd's analysis. The clock was not changed. No NAT, relay, enrollment, performance or power-loss test.
+
+## Admission: from signed text to real traffic (laboratory helper replaced)
 core/peer_admission.codi joins the signature check, the vault and the peer lifecycle. It replaces core/peer_gate.codi and its tests, which the next section describes for the record. The library gets text and the time and answers with the list of permitted peers, each with its key and addresses. Codi reports that it can read and write files and nothing else.
 
 Reproduce:
 - codi test core/peer_admission_test.codi
 - codi build core/peer_admission.codi --library --check-memory -o /path/to/disposable/build
 - PYTHONDONTWRITEBYTECODE=1 python3 tests/admission_abi.py /path/to/disposable/build/libpeer_admission.so
-- WG=/path/to/qualified/wg scripts/probe-peer-admission.sh /path/to/disposable/build/libpeer_admission.so
+- The fourth step, scripts/probe-peer-admission.sh, is replaced by scripts/probe-helper.sh above.
 
 The first three run in CI. The last one needs unprivileged user namespaces and kernel WireGuard, and was run locally on Linux 7.0.0-44-generic with wireguard-tools 1.0.20210914. All 16 checks passed: leftover peers removed at the start; IPv4 and IPv6 traffic with exactly the signed addresses; other addresses refused in both directions; foreign messages without effect on traffic; an address in use refused for a second peer; a peer added by hand removed; a changed address; revocation; key rotation; a lease that ends by itself; crashes of the helper, of its guard and of both; a normal stop; and a network change that fails. Three copies of the helper were broken on purpose, one without its timer, one without its guard and one without the cleanup at the start. The laboratory refused each of them.
 

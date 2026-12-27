@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+use helper_config
+use std.json
+use std.signatures
+// The key belongs to nobody: it is made for this test.
+fn good() -> List[json.Field]! uses random = [json.field("interface", json.Json.Text("gcvpn0")), json.field("port", json.Json.Number(51820)), json.field("addresses", json.texts(["100.64.0.1/24", "fd00::1/64"])), json.field("socket", json.Json.Text("/run/gcvpn/helper.sock")), json.field("users", json.Json.List([json.Json.Number(1000)])), json.field("state", json.Json.Text("/var/lib/gcvpn")), json.field("realm", json.Json.Text("home")), json.field("device", json.Json.Text("laptop")), json.field("authority", json.Json.Text((try signatures.new_key(signatures.Kind.Ed25519)).public().pem())), json.field("peers", json.Json.List([peer("server", "one", "192.0.2.7:51820")]))]
+fn peer(name: Text, epoch: Text, endpoint: Text) -> json.Json = json.Json.Object([json.field("name", json.Json.Text(name)), json.field("epoch", json.Json.Text(epoch)), json.field("endpoint", json.Json.Text(endpoint))])
+fn with(l: List[json.Field], name: Text, value: json.Json) -> List[json.Field] {
+    var out: List[json.Field] = []
+    for f in l { if f.name != name { out.push(f) } }
+    out.push(json.field(name, value))
+    return out
+}
+fn read(l: List[json.Field]) -> helper_config.Config! = helper_config.read(json.write(json.Json.Object(l), 0))
+fn refused(l: List[json.Field]) -> Text {
+    let c = read(l) catch why { return why }
+    return ""
+}
+test "good settings are read" uses random {
+    let c = try read(try good())
+    expect c.interface == "gcvpn0" and c.port == 51820 and c.addresses == ["100.64.0.1/24", "fd00::1/64"] and c.users == [1000]
+    expect c.peers.len == 1 and c.endpoint("server") == "192.0.2.7:51820" and c.endpoint("nobody") == ""
+    expect c.vault(c.peers[0]) == "/var/lib/gcvpn/server.one.vault"
+}
+test "nothing is missing and nothing is unknown" uses random {
+    let l = try good()
+    for f in l {
+        var less: List[json.Field] = []
+        for g in l { if g.name != f.name { less.push(g) } }
+        expect refused(less) == "`{f.name}` is missing"
+        expect refused(with(l, f.name, json.Json.Null)) != ""
+    }
+    expect refused(with(l, "extra", json.Json.Null)) == "`extra` is not a setting"
+}
+test "an interface of somebody else can't be named" uses random {
+    for n in ["gcvpn/x", "gcvpn 0", "gcvpn-with-a-long-name", "gcvpn.."] { expect refused(with(try good(), "interface", json.Json.Text(n))) != "" }
+    for n in ["", "wg0", "eth0", "lo", "wt0", "GCVPN0"] { expect refused(with(try good(), "interface", json.Json.Text(n))) == "the name of the interface has to start with `gcvpn`" }
+}
+test "own addresses are private, and never a large network" uses random {
+    for a in ["8.8.8.8/32", "0.0.0.0/0", "10.0.0.1/8", "10.0.0.1", "100.128.0.1/24", "172.32.0.1/24", "192.169.0.1/24", "2001:db8::1/64", "::/0", "fd00::1/8", "fe80::1/64", "10.0.0.1/33", "10.0.0.1/-1", "/24", "", "10.0.0.1/24/24", "x/24"] { expect refused(with(try good(), "addresses", json.texts([a]))) != "" }
+    for a in ["10.1.2.3/16", "172.16.0.1/32", "192.168.7.1/24", "fd12:3456::1/48", "fd00::1/128"] { expect refused(with(try good(), "addresses", json.texts([a]))) == "" }
+    expect refused(with(try good(), "addresses", json.texts([]))) != ""
+}
+test "paths are whole and plain" uses random {
+    for p in ["", "x", "x/y", "/", "/a/", "/a/../b", "/a/./b", "/a//b", "/a\nb"] {
+        expect refused(with(try good(), "state", json.Json.Text(p))) != ""
+        expect refused(with(try good(), "socket", json.Json.Text(p))) != ""
+    }
+}
+test "peers have good names and are there once" uses random {
+    for n in ["", "../x", "a/b", "A", "a b", "laptop"] { expect refused(with(try good(), "peers", json.Json.List([peer(n, "one", "")]))) != "" }
+    for e in ["", "../x", "a.b"] { expect refused(with(try good(), "peers", json.Json.List([peer("server", e, "")]))) != "" }
+    expect refused(with(try good(), "peers", json.Json.List([peer("a", "one", ""), peer("a", "two", "")]))) == "the peer `a` is there twice"
+    expect refused(with(try good(), "peers", json.Json.List([]))) == ""
+}
+test "only an Ed25519 key can be the authority" uses random {
+    expect refused(with(try good(), "authority", json.Json.Text((try signatures.new_key(signatures.Kind.Es256)).public().pem()))) == "the authority needs an Ed25519 key"
+    expect refused(with(try good(), "authority", json.Json.Text("junk"))) != ""
+}
+test "a peer is at an address, not at a name" uses random {
+    for e in ["server:1", "192.0.2.7", "192.0.2.7:", "192.0.2.7:0", "192.0.2.7:65536", "192.0.2.7:+1", "192.0.2.7:01", "192.0.2.256:1", "2001:db8::7:1", "[2001:db8::7]", "[192.0.2.7]:1", "[]:1", ":1", ":", "[", " 192.0.2.7:1"] { expect refused(with(try good(), "peers", json.Json.List([peer("server", "one", e)]))) != "" }
+    for e in ["", "192.0.2.7:1", "[2001:db8::7]:65535", "[::1]:9"] { expect refused(with(try good(), "peers", json.Json.List([peer("server", "one", e)]))) == "" }
+}

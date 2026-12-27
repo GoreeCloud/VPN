@@ -16,9 +16,9 @@ jobs:
         run: |
           git init "$RUNNER_TEMP/codi"
           git -C "$RUNNER_TEMP/codi" remote add origin https://github.com/GoreeCloud/codi.git
-          git -C "$RUNNER_TEMP/codi" fetch --depth=1 origin 1f050263a2e5f610f72a16bbd9b139dda830c873
+          git -C "$RUNNER_TEMP/codi" fetch --depth=1 origin 74332cfc3d01bae3f748bd42d01ae9306521d1a0
           git -C "$RUNNER_TEMP/codi" checkout --detach FETCH_HEAD
-          test "$(git -C "$RUNNER_TEMP/codi" rev-parse HEAD)" = 1f050263a2e5f610f72a16bbd9b139dda830c873
+          test "$(git -C "$RUNNER_TEMP/codi" rev-parse HEAD)" = 74332cfc3d01bae3f748bd42d01ae9306521d1a0
           rustup toolchain install 1.99.1 --profile minimal
           cargo +1.99.1 build --release --locked --offline --manifest-path "$RUNNER_TEMP/codi/Cargo.toml"
       - name: Test offline decision kernel
@@ -40,3 +40,17 @@ jobs:
           "$RUNNER_TEMP/codi/target/release/codi" test core/peer_admission_test.codi
           "$RUNNER_TEMP/codi/target/release/codi" build core/peer_admission.codi --library --check-memory -o "$RUNNER_TEMP/admission"
           PYTHONDONTWRITEBYTECODE=1 python3 tests/admission_abi.py "$RUNNER_TEMP/admission/libpeer_admission.so"
+
+      - name: Test the helper on real WireGuard
+        run: |
+          codi="$RUNNER_TEMP/codi/target/release/codi"
+          "$codi" format --check core/*.codi
+          "$codi" test core/helper_config_test.codi
+          "$codi" permissions core/helper.codi | tee "$RUNNER_TEMP/permissions"
+          grep -qx 'It cannot use: net.connect, net.listen, local.connect, process' "$RUNNER_TEMP/permissions"
+          "$codi" build core/helper.codi --check-memory -o "$RUNNER_TEMP/gcvpn-helper"
+          sudo apt-get update && sudo apt-get install -y wireguard-tools iputils-ping
+          # Only on this throwaway machine: lets a normal user make namespaces.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo modprobe wireguard
+          scripts/probe-helper.sh "$RUNNER_TEMP/gcvpn-helper"
