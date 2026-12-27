@@ -2,9 +2,9 @@
 
 | Document control | Value |
 |---|---|
-| Internal document revision | rev.4 |
+| Internal document revision | rev.5 |
 | External document version | 0.1.0 (planning edition) |
-| Last edited | 2026-12-27T04:55:05+00:00 |
+| Last edited | 2026-12-27T05:33:01+00:00 |
 | Status | Planning; nothing below is implemented |
 | Authority | GoreeCloud founder |
 | Location | `GoreeCloud/VPN/docs/PLANNED FEATURES.md` |
@@ -13,8 +13,8 @@ The full list is in [Features](FEATURES.md) under Planned. This page gives the o
 
 | Priority | Group | Waits for | Done when |
 |---|---|---|---|
-| 1 | Custody and rotation of the signing key | None | The owner can replace a lost or stolen signing key without anybody else getting in |
-| 2 | Installing the [helper](HELPER.md) as a service, and a first measurement of speed | The helper, which is built and tested | It starts with the computer, survives a crash and a restart there, and the speed is known next to plain WireGuard |
+| 1 | [Keeping and replacing the signing key](SIGNING-KEY.md): the owner's list, the renewing key and the spare | None | The refusals and repairs at the end of that page pass on real WireGuard |
+| 2 | Installing the [helper](HELPER.md) as a service | Priority 1 | It starts with the computer, and survives a crash and a restart there |
 | 3 | Invited enrollment, controller, signaling, relay | Priority 2 | Two devices connect behind NAT, and an uninvited one is refused |
 | 4 | Access per resource, routes, private DNS, exit node | Priority 3 | Traffic without permission is refused over IPv4 and IPv6, with no leaks |
 | 5 | Android app | Priority 4 | Real-phone tests of sleep, network change and battery |

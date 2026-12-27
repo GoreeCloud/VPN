@@ -2,12 +2,15 @@
 
 | Document control | Value |
 |---|---|
-| Internal document revision | rev.8 |
+| Internal document revision | rev.9 |
 | External document version | 0.1.0 (planning edition) |
-| Last edited | 2026-12-27T04:55:05+00:00 |
+| Last edited | 2026-12-27T05:33:01+00:00 |
 | Status | Development foundation; no live VPN verified |
 | Authority | GoreeCloud founder |
 | Location | `GoreeCloud/VPN/CHANGELOG.md` |
+
+## First measurement of speed, and a plan for the signing key — 2026-12-27
+WireGuard that the helper has set up is as fast as plain WireGuard: 100 and 102 % in the two directions on GitHub's machine, about 1.6 Gbit/s with both ends on one computer. A signed permission works after about 3 milliseconds, and at rest the helper needs less than 1 % of one processor, also with 64 peers. See [Speed](docs/SPEED.md). The new page on [keeping and replacing the signing key](docs/SIGNING-KEY.md) is a plan: a list of devices that the owner signs offline, renewals of one hour by a second key that can add nobody, and a spare that replaces a stolen or lost owner's key. Nothing of it is built yet. Security problems are reported to GoreeCloud Support from now on. No release.
 
 ## The helper in Codi — 2026-12-26
 `gcvpn-helper` is the first product program: one small Codi program with rights over WireGuard and nothing else on the network. It answers named local users over a private socket, takes only text that the authority signed, ends leases with its own timer, makes and keeps the private key of the device, and closes every peer when in doubt. It replaces the Python laboratory helper and passes the same checks and more: 21 checks on real WireGuard, which now also run in CI, and eight unit test groups for its settings. Eleven helpers that were broken on purpose were each caught. The laboratory found one mistake before this change was opened: when the network was taken away, the helper closed everything but did not end. The broken helpers found two gaps in the laboratory, which are closed. Needs Codi with `std.wireguard` and private sockets, so the pinned compiler moves to `74332cf`. A systemd service file is included and was never started. No installation, no deployment, no release.

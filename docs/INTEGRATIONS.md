@@ -2,9 +2,9 @@
 
 | Document control | Value |
 |---|---|
-| Internal document revision | rev.1 |
+| Internal document revision | rev.2 |
 | External document version | 0.1.0 (planning edition) |
-| Last edited | 2026-12-26T16:32:23+00:00 |
+| Last edited | 2026-12-27T05:33:01+00:00 |
 | Status | Planned; no integration is connected or qualified |
 | Authority | GoreeCloud founder |
 | Location | `GoreeCloud/VPN/docs/INTEGRATIONS.md` |
@@ -18,6 +18,6 @@
 | Wardveil | Device state and vulnerability evidence | Containment needs approval |
 | GoreeShield | Privacy, DNS and leak policy | Android allows one active VPN per user profile |
 | WireGuard in the Linux kernel | Encryption | Used in the laboratory only |
-| Codi | Language and tests | Pinned to an exact commit in CI. UDP, local sockets and calling C are missing |
+| Codi | Language and tests | Pinned to an exact commit in CI. It has WireGuard, private sockets and UDP. Calling C is missing, and not needed on Linux |
 
 Every integration is optional for basic connectivity until it is qualified. No secrets belong in this file.
