@@ -12,7 +12,7 @@ struct Peer {
     path: Text, scope: signed_snapshot.Scope, authority: signatures.PublicKey,
     state: peer_lifecycle.State, key: Text, addresses: List[Text], outcome: Text
 }
-struct Peers { list: List[Peer] }
+pub struct Peers { list: List[Peer] }
 fn scope_of(realm: Text, recipient: Text, peer: Text, epoch: Text) -> signed_snapshot.Scope = signed_snapshot.Scope { realm: realm, recipient: recipient, peer: peer, epoch: epoch }
 // What a vault answer means for a running peer. A message that is not from the
 // authority, or that was used before, changes nothing: otherwise anybody who can
@@ -135,6 +135,13 @@ export fn Peers.wanted(p: Peers) -> Text {
             out = out + "{one.scope.peer} {one.key} {addresses}\n"
         }
     }
+    return out
+}
+// The same for Codi callers, with every peer and what came of its last message.
+pub struct View { pub name: Text, pub permitted: Bool, pub expires: Int, pub outcome: Text, pub key: Text, pub addresses: List[Text] }
+pub fn Peers.view(p: Peers) -> List[View] {
+    var out: List[View] = []
+    for one in p.list { out.push(View { name: one.scope.peer, permitted: one.state.enabled, expires: one.state.expires, outcome: one.outcome, key: one.key, addresses: one.addresses }) }
     return out
 }
 // Time at which the first running lease ends, or 0 when none is running.

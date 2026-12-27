@@ -1,0 +1,258 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// gcvpn-helper: the one small program with rights over the network.
+//
+// It takes text that the authority signed, and nobody's decision. It answers
+// the users that the administrator named, over a socket that only programs on
+// this computer can reach. It can change WireGuard and nothing else on the
+// network. The private key of this device never leaves it.
+//
+//   gcvpn-helper check SETTINGS      reads the settings and changes nothing
+//   gcvpn-helper provision SETTINGS  makes what is missing: key and vaults
+//   gcvpn-helper run SETTINGS        serves until it is asked to stop
+//   gcvpn-helper close SETTINGS      removes every peer, for after a crash
+use helper_config
+use peer_admission
+use std.files
+use std.json
+use std.net
+use std.tasks
+use std.time
+use std.wireguard
+const NAME = "gcvpn-helper"
+const REQUEST = 4096
+const LOOK_EVERY = 500
+
+fn seconds() -> Int uses clock = time.now().ns / time.SECOND
+fn settings(path: Text) -> helper_config.Config! uses fs.read {
+    let file = try files.read(path, 1 << 18)
+    if (file.info.mode & 18) != 0 { fail "others can change {path}" }
+    return helper_config.read(file.data)
+}
+// Nobody else may look into the folder with the key and the vaults.
+fn private_folder(path: Text) -> ! uses fs.read {
+    let i = try files.info(path)
+    if i.kind != files.Kind.Folder { fail "{path} is not a folder" }
+    if (i.mode & 63) != 0 { fail "others can open {path}" }
+}
+
+fn provision(c: helper_config.Config) -> ! uses fs, io, random, secrets {
+    let made = try files.make_folder(c.state)
+    try private_folder(c.state)
+    if not (try files.exists(c.key_file())) {
+        try files.replace(c.key_file(), expose(wireguard.new_key().bytes()))
+        print("made the key of this device")
+    }
+    var record = ""
+    if try files.exists(c.record()) { record = (try files.read(c.record(), 1 << 18)).data }
+    for p in c.peers {
+        let line = "{p.name} {p.epoch}\n"
+        let there = try files.exists(c.vault(p))
+        // A vault remembers which permissions were used. If it is lost, a new
+        // one would accept them again, so the peer needs a new enrollment.
+        if record.split("\n").contains("{p.name} {p.epoch}") {
+            if not there { fail "the vault of `{p.name}` is lost. Enroll it again, with a new epoch" }
+            continue
+        }
+        if not there {
+            try peer_admission.provision(c.vault(p), c.realm, c.device, p.name, p.epoch, c.authority)
+            print("made the vault of {p.name}")
+        }
+        record += line
+        try files.replace(c.record(), record)
+    }
+}
+fn device_key(c: helper_config.Config) -> wireguard.Key! uses fs.read {
+    let file = try files.read(c.key_file(), 32)
+    if (file.info.mode & 63) != 0 { fail "others can open {c.key_file()}" }
+    return wireguard.key(secret(file.data))
+}
+
+// Leaves the interface without any peer, so nothing passes. Traffic for the VPN
+// then goes nowhere, and not around it. If that is not certain, the interface
+// is removed.
+fn shut(name: Text) -> ! uses system.network {
+    if not (try wireguard.exists(name)) { return }
+    let changed = wireguard.keep_only(name, []) catch {
+        try wireguard.remove(name)
+        return
+    }
+}
+// Starts from nothing, so nothing of an earlier run is left.
+fn open_network(c: helper_config.Config, key: wireguard.Key) -> ! uses system.network {
+    if try wireguard.exists(c.interface) { try wireguard.remove(c.interface) }
+    try wireguard.create(c.interface)
+    try wireguard.set_key(c.interface, key, c.port)
+    for a in c.addresses { try wireguard.add_address(c.interface, a) }
+    try wireguard.up(c.interface)
+}
+
+struct Helper { c: helper_config.Config, peers: tasks.Shared[peer_admission.Peers], turn: tasks.Shared[Bool], broken: tasks.Shared[Text] }
+
+// One after another: a request and the timer never decide at the same time. A
+// mistake in the work gives the turn back. Whoever waits too long gives up.
+fn Helper.in_turn[T](h: Helper, work: fn() -> T!) -> T! uses clock {
+    var waited = 0
+    while true {
+        var mine = true
+        let taken = h.turn.change(fn(busy) -> Bool! {
+            if busy { fail "busy" }
+            return true
+        }) catch {
+            mine = false
+            false
+        }
+        if mine { break }
+        waited += 1
+        if waited > 400 { fail "a decision takes too long" }
+        try tasks.sleep(10)
+    }
+    let result = tasks.alone(work) catch why {
+        try h.turn.set(false)
+        fail why
+    }
+    try h.turn.set(false)
+    return result
+}
+// Makes the network what Codi permits, and reads it back. If that fails, every
+// peer is closed, and the whole helper ends.
+fn Helper.apply(h: Helper, p: peer_admission.Peers, at: Int) -> ! uses system.network {
+    var wanted: List[wireguard.Peer] = []
+    for one in p.view() { if one.permitted { wanted.push(wireguard.peer(one.key, one.addresses).at(h.c.endpoint(one.name))) } }
+    let changed = wireguard.keep_only(h.c.interface, wanted) catch why {
+        try h.broken.set(why)
+        var closed = p
+        closed.failed(at)
+        try h.peers.set(closed)
+        try shut(h.c.interface)
+        fail "the network could not be set"
+    }
+    try h.peers.set(p)
+}
+// Ends leases on time, and removes what somebody else added.
+fn Helper.keep_time(h: Helper) -> ! uses clock, io, system.network {
+    while not net.stopping() {
+        let why = try h.broken.get()
+        if why != "" { fail why }
+        let end = try h.in_turn(fn() -> Int! {
+            var p = try h.peers.get()
+            let before = p.view()
+            let at = seconds()
+            p.tick(at)
+            let after = p.view()
+            for i in 0..before.len { if before[i].permitted and not after[i].permitted { print("{before[i].name}: ended") } }
+            try h.apply(p, at)
+            return p.next_end()
+        })
+        var pause = LOOK_EVERY
+        if end > 0 {
+            let left = end * 1000 - time.now().ns / 1000000
+            if left < pause { pause = if left < 1 { 1 } else { left } }
+        }
+        try tasks.sleep(pause)
+    }
+}
+
+fn wrong(what: Text) -> Text = json.write(json.Json.Object([json.field("error", json.Json.Text(what))]), 0)
+fn Helper.status(h: Helper, outcome: Text) -> Text! uses system.network {
+    let now = try wireguard.read(h.c.interface)
+    var rows: List[json.Json] = []
+    for one in (try h.peers.get()).view() {
+        var row = [json.field("name", json.Json.Text(one.name)), json.field("permitted", json.Json.Bool(one.permitted)), json.field("until", json.Json.Number(one.expires)), json.field("outcome", json.Json.Text(one.outcome))]
+        for k in now.peers {
+            if one.permitted and k.key == one.key {
+                row.push(json.field("handshake", json.Json.Number(k.handshake)))
+                row.push(json.field("received", json.Json.Number(k.received)))
+                row.push(json.field("sent", json.Json.Number(k.sent)))
+            }
+        }
+        rows.push(json.Json.Object(row))
+    }
+    var all = [json.field("version", json.Json.Number(1)), json.field("public_key", json.Json.Text(now.key)), json.field("port", json.Json.Number(now.port)), json.field("peers", json.Json.List(rows))]
+    if outcome != "" { all.push(json.field("outcome", json.Json.Text(outcome))) }
+    return json.write(json.Json.Object(all), 0)
+}
+fn Helper.reply(h: Helper, line: Text) -> Text! uses clock, fs, io, system.network {
+    let r = json.parse(line) catch { return wrong("bad-request") }
+    let what = helper_config.words(r, "do") catch { return wrong("bad-request") }
+    if what == "status" { return h.status("") }
+    if what != "receive" and what != "recover" { return wrong("bad-request") }
+    let name = helper_config.words(r, "peer") catch { return wrong("bad-request") }
+    let message = helper_config.words(r, "message") catch { return wrong("bad-request") }
+    let signature = helper_config.words(r, "signature") catch { return wrong("bad-request") }
+    var i = -1
+    for n in 0..h.c.peers.len { if h.c.peers[n].name == name { i = n } }
+    if i < 0 { return wrong("unknown-peer") }
+    let outcome = try h.in_turn(fn() -> Text! {
+        var p = try h.peers.get()
+        let at = seconds()
+        let good = if what == "receive" { try p.receive(i, message, signature, at) } else { try p.recover(i, message, signature, at) }
+        try h.apply(p, at)
+        return p.outcome(i)
+    })
+    print("{name}: {outcome}")
+    return h.status(outcome)
+}
+// One question for each connection, and one answer.
+fn Helper.answer(h: Helper, c: net.Connection) -> ! uses clock, fs, io, system.network {
+    match try c.read_line(REQUEST) {
+        Some(line) => try c.send((h.reply(line) catch { wrong("closed") }) + "\n")
+        None => {}
+    }
+}
+
+fn run(c: helper_config.Config) -> ! uses clock, fs, io, local.listen, system.network {
+    try private_folder(c.state)
+    var how = net.local(c.socket).with_users(c.users)
+    how.at_once = 8
+    how.limit = 5000
+    // The socket comes first: only one helper gets it, and only that one
+    // touches the network.
+    try net.listen_local(how, fn(l) -> ! {
+        serve(c, l) catch why {
+            shut(c.interface) catch closing { print_error("{NAME}: could not close {c.interface}: {closing}\n") }
+            fail why
+        }
+        try shut(c.interface)
+    })
+    print("stopped")
+}
+fn serve(c: helper_config.Config, l: net.LocalListener) -> ! uses clock, fs, io, local.listen, system.network {
+    let key = try device_key(c)
+    var peers = peer_admission.Peers.new()
+    for p in c.peers {
+        if not (try files.exists(c.vault(p))) { fail "`{p.name}` has no vault. Run `{NAME} provision` first" }
+        let i = try peers.add(c.vault(p), c.realm, c.device, p.name, p.epoch, c.authority)
+    }
+    try open_network(c, key)
+    try tasks.share(peers, fn(shared) -> ! {
+        try tasks.share(false, fn(turn) -> ! {
+            try tasks.share("", fn(broken) -> ! {
+                let h = Helper { c: c, peers: shared, turn: turn, broken: broken }
+                print("ready")
+                // A task that fails stops only those after it, so the timer
+                // comes first. It sees by itself when the other one fails.
+                let ended = try tasks.both(fn() -> Bool! {
+                    try h.keep_time()
+                    return true
+                    }, fn() -> Bool! {
+                        l.serve(fn(x) = h.answer(x), fn(why) { print("refused: {why}") }) catch why {
+                            try broken.set(why)
+                            fail why
+                        }
+                        return true
+                })
+            })
+        })
+    })
+}
+
+fn main() -> ! uses clock, env, fs, io, local.listen, random, secrets, system.network {
+    let a = args()
+    if a.len != 2 { fail "usage: {NAME} check|provision|run|close SETTINGS" }
+    let c = try settings(a[1])
+    if a[0] == "check" { print("ok: {c.interface}, {c.peers.len} peers") }
+    else if a[0] == "provision" { try provision(c) }
+    else if a[0] == "run" { try run(c) }
+    else if a[0] == "close" { try shut(c.interface) }
+    else { fail "usage: {NAME} check|provision|run|close SETTINGS" }
+}

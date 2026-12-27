@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// What the helper is told by the administrator, in one JSON file. Everything is
+// checked before anything happens, and a name that is not known is an error.
+use signed_snapshot
+use std.json
+use std.signatures
+use std.wireguard
+pub struct Peer { pub name: Text, pub epoch: Text, pub endpoint: Text }
+pub struct Config {
+    pub interface: Text, pub port: Int, pub addresses: List[Text],
+    pub socket: Text, pub users: List[Int], pub state: Text,
+    pub realm: Text, pub device: Text, pub authority: Text, pub peers: List[Peer]
+}
+fn only(j: json.Json, names: List[Text]) -> ! {
+    match j {
+        Object(fields) => { for f in fields { if not names.contains(f.name) { fail "`{f.name}` is not a setting" } } }
+        _ => fail "the settings have to be a JSON object"
+    }
+}
+fn field(j: json.Json, name: Text) -> json.Json! = j.get(name).or_fail("`{name}` is missing")
+pub fn words(j: json.Json, name: Text) -> Text! {
+    match try field(j, name) {
+        Text(t) => return t
+        _ => fail "`{name}` has to be a text"
+    }
+}
+fn number(j: json.Json, name: Text) -> Int! {
+    match try field(j, name) {
+        Number(n) => return n
+        _ => fail "`{name}` has to be a whole number"
+    }
+}
+fn list(j: json.Json, name: Text) -> List[json.Json]! {
+    match try field(j, name) {
+        List(l) => return l
+        _ => fail "`{name}` has to be a list"
+    }
+}
+fn absolute(path: Text, name: Text) -> Text! {
+    if not path.starts_with("/") or path.ends_with("/") or path.contains("\n") { fail "`{name}` has to be a whole path that starts with `/`" }
+    for part in path.slice(1, path.len).split("/") { if part == "" or part == "." or part == ".." { fail "`{name}` has to be a plain path" } }
+    return path
+}
+pub fn read(source: Text) -> Config! {
+    let j = try json.parse(source)
+    try only(j, ["interface", "port", "addresses", "socket", "users", "state", "realm", "device", "authority", "peers"])
+    var addresses: List[Text] = []
+    for a in try list(j, "addresses") {
+        match a {
+            Text(t) => addresses.push(t)
+            _ => fail "an address has to be a text"
+        }
+    }
+    var users: List[Int] = []
+    for u in try list(j, "users") {
+        match u {
+            Number(n) => users.push(n)
+            _ => fail "a user has to be a number"
+        }
+    }
+    var c = Config { interface: try words(j, "interface"), port: try number(j, "port"), addresses: addresses, socket: try absolute(try words(j, "socket"), "socket"), users: users, state: try absolute(try words(j, "state"), "state"), realm: try words(j, "realm"), device: try words(j, "device"), authority: try words(j, "authority"), peers: [] }
+    // The kernel takes a few names for itself, and others would be confusing.
+    if not c.interface.starts_with("gcvpn") { fail "the name of the interface has to start with `gcvpn`" }
+    if c.interface.len > 15 or not plain(c.interface) { fail "the name of the interface may have 15 lowercase letters, digits and `-`" }
+    if c.port < 1 or c.port > 65535 { fail "`port` has to be from 1 to 65535" }
+    if addresses.len < 1 or addresses.len > 4 { fail "this device needs one to four addresses" }
+    for a in addresses { try own_address(a) }
+    if (try signatures.public_key(c.authority)).kind != signatures.Kind.Ed25519 { fail "the authority needs an Ed25519 key" }
+    for p in try list(j, "peers") {
+        try only(p, ["name", "epoch", "endpoint"])
+        let one = Peer { name: try words(p, "name"), epoch: try words(p, "epoch"), endpoint: try words(p, "endpoint") }
+        if not signed_snapshot.scope_ok(signed_snapshot.Scope { realm: c.realm, recipient: c.device, peer: one.name, epoch: one.epoch }) { fail "a name may have 1 to 64 lowercase letters, digits, `-` and `_`, and a peer can't have the name of this device" }
+        try place(one.endpoint)
+        for other in c.peers { if other.name == one.name { fail "the peer `{one.name}` is there twice" } }
+        c.peers.push(one)
+    }
+    if c.peers.len > 64 { fail "at most 64 peers" }
+    return c
+}
+fn plain(t: Text) -> Bool {
+    for i in 0..t.len {
+        let b = t.byte(i)
+        if not ((b >= 97 and b <= 122) or (b >= 48 and b <= 57) or b == 45) { return false }
+    }
+    return true
+}
+// Where a peer is on the network, or empty if it has to call first. Only an
+// address: this program can't look up a name, because it has no network.
+fn place(t: Text) -> ! {
+    if t == "" { return }
+    var cut = t.len - 1
+    while cut > 0 and t.byte(cut) != 58 { cut -= 1 }
+    let port = t.slice(cut + 1, t.len).parse_int() catch { 0 }
+    let boxed = t.starts_with("[") and cut > 2 and t.byte(cut - 1) == 93
+    let host = if boxed { t.slice(1, cut - 1) } else { t.slice(0, cut) }
+    let known = wireguard.network(host + (if boxed { "/128" } else { "/32" })) catch { "" }
+    if known == "" or host.contains(":") != boxed or port < 1 or port > 65535 or not t.ends_with(":{port}") { fail "`{t}` has to be an address and a port, such as `192.0.2.7:51820` or `[2001:db8::7]:51820`" }
+}
+// Only private ranges, and never a network so large that it takes over traffic
+// that is not for the VPN.
+fn own_address(t: Text) -> ! {
+    let cut = t.find("/")
+    if cut < 1 { fail "`{t}` needs a length, such as `/24`" }
+    let six = t.contains(":")
+    let one = try wireguard.network(t.slice(0, cut) + (if six { "/128" } else { "/32" }))
+    let length = try t.slice(cut + 1, t.len).parse_int()
+    if six {
+        if not one.starts_with("fd") or length < 48 or length > 128 { fail "`{t}` has to be in fd00::/8, with a length from 48 to 128" }
+        return
+    }
+    let b = one.slice(0, one.len - 3).split(".")
+    let first = try b[0].parse_int()
+    let second = try b[1].parse_int()
+    let private = first == 10 or (first == 172 and second >= 16 and second <= 31) or (first == 192 and second == 168) or (first == 100 and second >= 64 and second <= 127)
+    if not private or length < 16 or length > 32 { fail "`{t}` has to be a private address, with a length from 16 to 32" }
+}
+pub fn Config.endpoint(c: Config, name: Text) -> Text {
+    for p in c.peers { if p.name == name { return p.endpoint } }
+    return ""
+}
+// A new enrollment gets a new vault, and the old one stays as it is.
+pub fn Config.vault(c: Config, p: Peer) -> Text = "{c.state}/{p.name}.{p.epoch}.vault"
+pub fn Config.key_file(c: Config) -> Text = "{c.state}/device.key"
+pub fn Config.record(c: Config) -> Text = "{c.state}/enrolled"

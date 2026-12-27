@@ -2,12 +2,15 @@
 
 | Document control | Value |
 |---|---|
-| Internal document revision | rev.7 |
+| Internal document revision | rev.8 |
 | External document version | 0.1.0 (planning edition) |
-| Last edited | 2026-12-26T18:00:43+00:00 |
+| Last edited | 2026-12-27T04:55:05+00:00 |
 | Status | Development foundation; no live VPN verified |
 | Authority | GoreeCloud founder |
 | Location | `GoreeCloud/VPN/CHANGELOG.md` |
+
+## The helper in Codi — 2026-12-26
+`gcvpn-helper` is the first product program: one small Codi program with rights over WireGuard and nothing else on the network. It answers named local users over a private socket, takes only text that the authority signed, ends leases with its own timer, makes and keeps the private key of the device, and closes every peer when in doubt. It replaces the Python laboratory helper and passes the same checks and more: 21 checks on real WireGuard, which now also run in CI, and eight unit test groups for its settings. Eleven helpers that were broken on purpose were each caught. The laboratory found one mistake before this change was opened: when the network was taken away, the helper closed everything but did not end. The broken helpers found two gaps in the laboratory, which are closed. Needs Codi with `std.wireguard` and private sockets, so the pinned compiler moves to `74332cf`. A systemd service file is included and was never started. No installation, no deployment, no release.
 
 ## From signed text to a permitted peer — 2026-12-26
 Closes findings F3, F4 and F5 of the threat model. The new Codi admission library takes the signed text itself and is the only way to a permitted peer; the earlier native gate, which accepted a verified flag from its caller, is removed. An address or key that another permitted peer holds is refused. Foreign and used messages no longer end a running permission. A laboratory helper sets exactly the signed addresses, ends leases with its own timer, removes peers that were added by hand, and removes every peer at start, stop and after a crash. Five unit test groups, 11 library checks and 16 checks on real WireGuard passed; three deliberately broken helpers were each caught. No release.

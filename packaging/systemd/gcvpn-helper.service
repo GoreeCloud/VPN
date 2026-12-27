@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Not installed by anything yet. The settings are described in docs/HELPER.md.
+[Unit]
+Description=GoreeCloud VPN helper
+Documentation=https://github.com/GoreeCloud/VPN/blob/main/docs/HELPER.md
+After=network-pre.target
+Before=network.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+ExecStart=/usr/lib/goreecloud-vpn/gcvpn-helper run /etc/goreecloud-vpn/helper.json
+# Runs after every end, also after a crash, so no peer stays.
+ExecStopPost=/usr/lib/goreecloud-vpn/gcvpn-helper close /etc/goreecloud-vpn/helper.json
+Restart=always
+RestartSec=1
+TimeoutStopSec=15
+LimitCORE=0
+
+# /run/goreecloud-vpn for the socket, /var/lib/goreecloud-vpn for key and vaults.
+RuntimeDirectory=goreecloud-vpn
+RuntimeDirectoryMode=0755
+StateDirectory=goreecloud-vpn
+StateDirectoryMode=0700
+ConfigurationDirectory=goreecloud-vpn
+UMask=0077
+
+# One right, and no other way out.
+CapabilityBoundingSet=CAP_NET_ADMIN
+AmbientCapabilities=
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+IPAddressDeny=any
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+DevicePolicy=closed
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RemoveIPC=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target
