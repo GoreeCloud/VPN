@@ -2,9 +2,9 @@
 
 | Document control | Value |
 |---|---|
-| Internal document revision | rev.5 |
+| Internal document revision | rev.6 |
 | External document version | 0.1.0 (planning edition) |
-| Last edited | 2026-12-27T04:55:05+00:00 |
+| Last edited | 2026-12-27T05:33:01+00:00 |
 | Status | Development foundation; no live VPN verified |
 | Authority | GoreeCloud founder |
 | Location | `GoreeCloud/VPN/README.md` |
@@ -28,6 +28,6 @@ Priority: self-hosted infrastructure, Android, Linux, Windows, iOS/iPadOS, macOS
 
 Every operator must independently host and configure required infrastructure. No default public backend or access to any other operator's infrastructure. Deny-by-default enrollment and authorization; no public signup by default.
 
-[Roadmap](docs/ROADMAP.md) · [Features](docs/FEATURES.md) · [Objectives](docs/OBJECTIVES.md) · [Architecture](docs/ARCHITECTURE.md) · [Security](SECURITY.md) · [Threat model](docs/THREAT-MODEL.md) · [Implemented](docs/IMPLEMENTED%20FEATURES.md) · [Planned](docs/PLANNED%20FEATURES.md) · [Integrations](docs/INTEGRATIONS.md) · [License](LICENSE)
+[Roadmap](docs/ROADMAP.md) · [Features](docs/FEATURES.md) · [Objectives](docs/OBJECTIVES.md) · [Architecture](docs/ARCHITECTURE.md) · [Security](SECURITY.md) · [Threat model](docs/THREAT-MODEL.md) · [Signing key](docs/SIGNING-KEY.md) · [Speed](docs/SPEED.md) · [Implemented](docs/IMPLEMENTED%20FEATURES.md) · [Planned](docs/PLANNED%20FEATURES.md) · [Integrations](docs/INTEGRATIONS.md) · [License](LICENSE)
 
 Original repository work is licensed under AGPL-3.0-only; upstream code, if admitted, retains its applicable license and notices.

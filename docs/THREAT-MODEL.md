@@ -2,9 +2,9 @@
 
 | Document control | Value |
 |---|---|
-| Internal document revision | rev.4 |
+| Internal document revision | rev.5 |
 | External document version | 0.1.0 (planning edition) |
-| Last edited | 2026-12-27T04:55:05+00:00 |
+| Last edited | 2026-12-27T05:33:01+00:00 |
 | Status | First formal edition; design analysis, not an audit or a security claim |
 | Authority | GoreeCloud founder |
 | Location | `GoreeCloud/VPN/docs/THREAT-MODEL.md` |
@@ -52,8 +52,8 @@ States: **Lab** means tested in an isolated laboratory, on real WireGuard where 
 | T9 | Stored state deleted or restored from an old copy | Missing state refuses, and is not made again without a new enrollment. An old copy is not detected | Partly, lab |
 | T10 | Private key read from disk or memory | The helper makes the key on the device and shows only the public one. The file is for root only. Key storage of the operating system later | Partly, lab |
 | T11 | Enrollment by someone who was not invited | Invitation, short-lived code, proof of key possession, approval | Designed |
-| T12 | Controller compromise grants access | Signing key kept apart from the controller | Designed. No custody or rotation plan |
-| T13 | Controller withholds a revocation | Short leases that end closed | Designed |
+| T12 | Controller compromise grants access | Two signatures: a list that the owner signs offline, and renewals that can add nobody. See [the plan](SIGNING-KEY.md) | Designed |
+| T13 | Controller withholds a revocation | Short leases that end closed, and a list that ends by itself. See [the plan](SIGNING-KEY.md) | Leases: lab. List: designed |
 | T14 | Relay learns or misuses traffic | Ciphertext only, scoped credentials, quotas | Designed |
 | T15 | Route injection or overlap | Signed, approved routes | Designed |
 | T16 | DNS or IPv6 leaks around the tunnel | Leak tests on every platform | Designed |
